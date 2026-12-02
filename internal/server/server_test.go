@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/KumaVolt/tunl/internal/client"
-	"github.com/KumaVolt/tunl/internal/server"
+	"github.com/KumaVolt/tunnelcove/internal/client"
+	"github.com/KumaVolt/tunnelcove/internal/server"
 )
 
 func startTunnel(t *testing.T, edgeAddr string, o client.Options) *client.Tunnel {
@@ -38,11 +38,11 @@ func TestHTTPTunnel(t *testing.T) {
 	edgeAddr, hc := setupConnectable(t)
 
 	tun := startTunnel(t, edgeAddr, client.Options{LocalAddr: strings.TrimPrefix(local.URL, "http://"), Subdomain: "demo"})
-	if !strings.HasPrefix(tun.URL, "http://demo.tunl.test") {
+	if !strings.HasPrefix(tun.URL, "http://demo.tunnelcove.test") {
 		t.Fatalf("unexpected url %s", tun.URL)
 	}
 	for i := 0; i < 5; i++ {
-		resp, err := hc.Post("http://demo.tunl.test/path", "text/plain", strings.NewReader("body"))
+		resp, err := hc.Post("http://demo.tunnelcove.test/path", "text/plain", strings.NewReader("body"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -51,7 +51,7 @@ func TestHTTPTunnel(t *testing.T) {
 		if string(b) != "hello /path body" {
 			t.Fatalf("got %q", b)
 		}
-		if h := resp.Header.Get("X-Host"); !strings.HasPrefix(h, "demo.tunl.test") {
+		if h := resp.Header.Get("X-Host"); !strings.HasPrefix(h, "demo.tunnelcove.test") {
 			t.Fatalf("host header not preserved: %q", h)
 		}
 	}
@@ -65,7 +65,7 @@ func TestHTTPTunnel(t *testing.T) {
 	// Closing the tunnel frees the name and returns 404.
 	tun.Close()
 	time.Sleep(100 * time.Millisecond)
-	resp, err := hc.Get("http://demo.tunl.test/")
+	resp, err := hc.Get("http://demo.tunnelcove.test/")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestAuthAndRandomName(t *testing.T) {
 		t.Fatalf("expected auth error, got %v", err)
 	}
 	tun := startTunnel(t, edgeAddr, client.Options{LocalAddr: "x:1", Token: "secret"})
-	if !strings.HasSuffix(strings.Split(tun.URL, "://")[1], ".tunl.test") {
+	if !strings.HasSuffix(strings.Split(tun.URL, "://")[1], ".tunnelcove.test") {
 		t.Fatalf("unexpected url %s", tun.URL)
 	}
 }
@@ -90,7 +90,7 @@ func TestAuthAndRandomName(t *testing.T) {
 func TestLocalServiceDown(t *testing.T) {
 	edgeAddr, hc := setupConnectable(t)
 	startTunnel(t, edgeAddr, client.Options{LocalAddr: "127.0.0.1:1", Subdomain: "down"})
-	resp, err := hc.Get("http://down.tunl.test/")
+	resp, err := hc.Get("http://down.tunnelcove.test/")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestWebSocketUpgrade(t *testing.T) {
 	}
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(5 * time.Second))
-	io.WriteString(c, "GET / HTTP/1.1\r\nHost: ws.tunl.test\r\nConnection: Upgrade\r\nUpgrade: echo\r\n\r\n")
+	io.WriteString(c, "GET / HTTP/1.1\r\nHost: ws.tunnelcove.test\r\nConnection: Upgrade\r\nUpgrade: echo\r\n\r\n")
 	br := bufio.NewReader(c)
 	resp, err := http.ReadResponse(br, nil)
 	if err != nil || resp.StatusCode != 101 {
@@ -151,11 +151,11 @@ func setupConnectable(t *testing.T, tokens ...string) (string, *http.Client) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := server.New(server.Config{Domain: "tunl.test", PublicScheme: "http", Tokens: tokens})
+	h := server.New(server.Config{Domain: "tunnelcove.test", PublicScheme: "http", Tokens: tokens})
 	// Route control requests addressed to the raw IP to the base domain.
 	mux := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.Host, "127.0.0.1") {
-			r.Host = "tunl.test"
+			r.Host = "tunnelcove.test"
 		}
 		h.ServeHTTP(w, r)
 	})

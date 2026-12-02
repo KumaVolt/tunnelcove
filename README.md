@@ -1,11 +1,11 @@
-# tunl
+# Tunnelcove
 
 Open-source tunnels to localhost. One Go binary is both the client and the server,
 so you can use the hosted service or run your own edge in a minute.
 
 ```sh
-tunl http 3000
-# Forwarding  https://swift-fox-0421.tunl.dev  ->  http://localhost:3000
+tunnelcove http 3000
+# Forwarding  https://swift-fox-0421.tunnelcove.dev  ->  http://localhost:3000
 ```
 
 > Status: early. Step 1 of the roadmap (HTTP tunnels, subdomains, wildcard TLS) works.
@@ -13,15 +13,15 @@ tunl http 3000
 ## Client
 
 ```sh
-tunl http 3000                       # random subdomain
-tunl http 3000 --subdomain myapp     # https://myapp.<domain>
-tunl http 192.168.1.10:8080          # any host:port
+tunnelcove http 3000                       # random subdomain
+tunnelcove http 3000 --subdomain myapp     # https://myapp.<domain>
+tunnelcove http 192.168.1.10:8080          # any host:port
 ```
 
 | Flag | Env | Default |
 |---|---|---|
-| `--server` | `TUNL_SERVER` | `https://tunl.dev` |
-| `--token` | `TUNL_TOKEN` | none |
+| `--server` | `TUNNELCOVE_SERVER` | `https://tunnelcove.dev` |
+| `--token` | `TUNNELCOVE_TOKEN` | none |
 | `--subdomain` | | random |
 | `--insecure` | | false (skip TLS verification of the edge) |
 
@@ -34,21 +34,21 @@ You need a server with ports 80 and 443 open, a domain on Cloudflare DNS and two
 
 ```sh
 export CLOUDFLARE_API_TOKEN=...      # Zone.DNS edit permission, used for the wildcard certificate
-export TUNL_TOKENS=token1,token2     # leave empty for an open server
-tunl server --domain example.com --tls auto --acme-email you@example.com
+export TUNNELCOVE_TOKENS=token1,token2     # leave empty for an open server
+tunnelcove server --domain example.com --tls auto --acme-email you@example.com
 ```
 
-Then on your laptop: `tunl http 3000 --server https://example.com --token token1`.
+Then on your laptop: `tunnelcove http 3000 --server https://example.com --token token1`.
 
 Behind your own reverse proxy (Caddy, nginx, Traefik), run plain HTTP and let the proxy do TLS:
 
 ```sh
-TUNL_PUBLIC_SCHEME=https TUNL_PUBLIC_PORT=443 tunl server --domain example.com --listen :8080
+TUNNELCOVE_PUBLIC_SCHEME=https TUNNELCOVE_PUBLIC_PORT=443 tunnelcove server --domain example.com --listen :8080
 ```
 
 ## How it works
 
-The client opens one connection to the edge (`GET /_tunl/connect` with `Upgrade: tunl/1`),
+The client opens one connection to the edge (`GET /_tunnelcove/connect` with `Upgrade: tunnelcove/1`),
 authenticates, and the connection becomes a [yamux](https://github.com/hashicorp/yamux) session.
 For every request to `<name>.<domain>` the edge opens a stream over that session, and the client
 pipes it to the local port. Only one outbound connection on 443 is needed, so it works behind NAT
@@ -58,7 +58,7 @@ and most firewalls.
 
 1. ✅ Tunnel core: HTTP, subdomains, wildcard TLS, self-hosting
 2. Public REST API (OpenAPI), accounts, reserved subdomains, custom domains, request inspector and replay
-3. MCP server for AI agents (`tunl mcp`) and outgoing webhooks
+3. MCP server for AI agents (`tunnelcove mcp`) and outgoing webhooks
 4. TCP tunnels, basic auth, IP allowlists, webhook signature verification, usage limits
 5. Billing and dashboard for the hosted service
 6. On-demand edge autoscaling (Oracle Cloud free tier + Hetzner)
@@ -67,7 +67,7 @@ and most firewalls.
 
 ```sh
 go test -race ./...
-go build ./cmd/tunl
+go build ./cmd/tunnelcove
 ```
 
 ## License

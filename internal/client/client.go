@@ -1,4 +1,4 @@
-// Package client implements the tunl agent: it connects to an edge server and
+// Package client implements the tunnelcove agent: it connects to an edge server and
 // forwards every tunneled connection to a local address.
 package client
 
@@ -18,7 +18,7 @@ import (
 
 	"github.com/hashicorp/yamux"
 
-	"github.com/KumaVolt/tunl/internal/proto"
+	"github.com/KumaVolt/tunnelcove/internal/proto"
 )
 
 // Version is reported to the server in the handshake.
@@ -26,7 +26,7 @@ var Version = "dev"
 
 // Options configures a tunnel.
 type Options struct {
-	// Server is the edge URL, e.g. https://tunl.dev or http://localhost:8080.
+	// Server is the edge URL, e.g. https://tunnelcove.dev or http://localhost:8080.
 	Server string
 	// Token authenticates the client. Optional for open servers.
 	Token string
@@ -151,7 +151,7 @@ func (t *Tunnel) forward(stream net.Conn) {
 	local, err := net.DialTimeout("tcp", t.opts.LocalAddr, 10*time.Second)
 	if err != nil {
 		t.log.Warn("could not reach local service", "addr", t.opts.LocalAddr, "err", err)
-		_, _ = io.WriteString(stream, "HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\ntunl: nothing is listening on "+t.opts.LocalAddr+"\n")
+		_, _ = io.WriteString(stream, "HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\ntunnelcove: nothing is listening on "+t.opts.LocalAddr+"\n")
 		return
 	}
 	defer local.Close()

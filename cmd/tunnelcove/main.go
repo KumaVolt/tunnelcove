@@ -1,4 +1,4 @@
-// Command tunl exposes local services through a tunl edge server, and runs that server.
+// Command tunnelcove exposes local services through a tunnelcove edge server, and runs that server.
 package main
 
 import (
@@ -18,22 +18,22 @@ import (
 	"github.com/caddyserver/certmagic"
 	"github.com/libdns/cloudflare"
 
-	"github.com/KumaVolt/tunl/internal/client"
-	"github.com/KumaVolt/tunl/internal/server"
+	"github.com/KumaVolt/tunnelcove/internal/client"
+	"github.com/KumaVolt/tunnelcove/internal/server"
 )
 
 var version = "dev"
 
-const defaultServer = "https://tunl.dev"
+const defaultServer = "https://tunnelcove.dev"
 
-const usage = `tunl - expose local servers to the internet
+const usage = `tunnelcove - expose local servers to the internet
 
 Usage:
-  tunl http <port|host:port> [flags]   start an HTTP tunnel
-  tunl server [flags]                  run an edge server (self-hosting)
-  tunl version
+  tunnelcove http <port|host:port> [flags]   start an HTTP tunnel
+  tunnelcove server [flags]                  run an edge server (self-hosting)
+  tunnelcove version
 
-Run "tunl <command> -h" for flags.
+Run "tunnelcove <command> -h" for flags.
 `
 
 func main() {
@@ -52,7 +52,7 @@ func main() {
 	case "server":
 		err = runServer(ctx, os.Args[2:])
 	case "version", "--version", "-v":
-		fmt.Println("tunl", version)
+		fmt.Println("tunnelcove", version)
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 	default:
@@ -74,11 +74,11 @@ func env(key, def string) string {
 
 func runHTTP(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("http", flag.ExitOnError)
-	srv := fs.String("server", env("TUNL_SERVER", defaultServer), "edge server URL (env TUNL_SERVER)")
-	token := fs.String("token", os.Getenv("TUNL_TOKEN"), "auth token (env TUNL_TOKEN)")
+	srv := fs.String("server", env("TUNNELCOVE_SERVER", defaultServer), "edge server URL (env TUNNELCOVE_SERVER)")
+	token := fs.String("token", os.Getenv("TUNNELCOVE_TOKEN"), "auth token (env TUNNELCOVE_TOKEN)")
 	sub := fs.String("subdomain", "", "request a specific subdomain")
 	insecure := fs.Bool("insecure", false, "skip TLS verification of the edge server")
-	// Allow "tunl http 3000 --subdomain x" as well as flags first.
+	// Allow "tunnelcove http 3000 --subdomain x" as well as flags first.
 	var target string
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		target, args = args[0], args[1:]
@@ -88,7 +88,7 @@ func runHTTP(ctx context.Context, args []string) error {
 		target = fs.Arg(0)
 	}
 	if target == "" {
-		return errors.New("usage: tunl http <port|host:port>")
+		return errors.New("usage: tunnelcove http <port|host:port>")
 	}
 	if !strings.Contains(target, ":") {
 		target = "localhost:" + target
@@ -104,12 +104,12 @@ func runHTTP(ctx context.Context, args []string) error {
 
 func runServer(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("server", flag.ExitOnError)
-	domain := fs.String("domain", os.Getenv("TUNL_DOMAIN"), "base domain; tunnels get <name>.<domain> (env TUNL_DOMAIN)")
-	listen := fs.String("listen", env("TUNL_LISTEN", ":8080"), "listen address when TLS is off")
-	tlsMode := fs.String("tls", env("TUNL_TLS", "off"), `"off" (plain HTTP, put it behind a proxy) or "auto" (Let's Encrypt wildcard via Cloudflare DNS)`)
-	email := fs.String("acme-email", os.Getenv("TUNL_ACME_EMAIL"), "email for Let's Encrypt")
-	tokens := fs.String("tokens", os.Getenv("TUNL_TOKENS"), "comma-separated accepted client tokens; empty = open server (env TUNL_TOKENS)")
-	dataDir := fs.String("data", env("TUNL_DATA", "./data"), "directory for certificates and state")
+	domain := fs.String("domain", os.Getenv("TUNNELCOVE_DOMAIN"), "base domain; tunnels get <name>.<domain> (env TUNNELCOVE_DOMAIN)")
+	listen := fs.String("listen", env("TUNNELCOVE_LISTEN", ":8080"), "listen address when TLS is off")
+	tlsMode := fs.String("tls", env("TUNNELCOVE_TLS", "off"), `"off" (plain HTTP, put it behind a proxy) or "auto" (Let's Encrypt wildcard via Cloudflare DNS)`)
+	email := fs.String("acme-email", os.Getenv("TUNNELCOVE_ACME_EMAIL"), "email for Let's Encrypt")
+	tokens := fs.String("tokens", os.Getenv("TUNNELCOVE_TOKENS"), "comma-separated accepted client tokens; empty = open server (env TUNNELCOVE_TOKENS)")
+	dataDir := fs.String("data", env("TUNNELCOVE_DATA", "./data"), "directory for certificates and state")
 	_ = fs.Parse(args)
 	if *domain == "" {
 		return errors.New("--domain is required")
@@ -131,11 +131,11 @@ func runServer(ctx context.Context, args []string) error {
 		if i := strings.LastIndex(*listen, ":"); i >= 0 {
 			port = (*listen)[i+1:]
 		}
-		scheme := env("TUNL_PUBLIC_SCHEME", "http")
-		pubPort := env("TUNL_PUBLIC_PORT", port)
+		scheme := env("TUNNELCOVE_PUBLIC_SCHEME", "http")
+		pubPort := env("TUNNELCOVE_PUBLIC_PORT", port)
 		h := server.New(server.Config{Domain: *domain, PublicScheme: scheme, PublicPort: pubPort, Tokens: toks, Logger: log})
 		hs := &http.Server{Addr: *listen, Handler: h, ReadHeaderTimeout: 15 * time.Second}
-		log.Info("tunl server listening", "addr", *listen, "domain", *domain)
+		log.Info("tunnelcove server listening", "addr", *listen, "domain", *domain)
 		return serve(ctx, hs, func() error { return hs.ListenAndServe() })
 	case "auto":
 		cfToken := os.Getenv("CLOUDFLARE_API_TOKEN")
@@ -161,7 +161,7 @@ func runServer(ctx context.Context, args []string) error {
 		})}
 		go func() { _ = redirect.ListenAndServe() }()
 		defer redirect.Close()
-		log.Info("tunl server listening", "addr", ":443", "domain", *domain)
+		log.Info("tunnelcove server listening", "addr", ":443", "domain", *domain)
 		return serve(ctx, hs, func() error {
 			ln, err := tls.Listen("tcp", ":443", tlsCfg)
 			if err != nil {

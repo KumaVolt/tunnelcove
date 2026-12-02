@@ -1,4 +1,4 @@
-// Package server implements the tunl edge: it accepts tunnel clients and
+// Package server implements the tunnelcove edge: it accepts tunnel clients and
 // routes public HTTP(S) traffic for <subdomain>.<domain> through them.
 package server
 
@@ -22,7 +22,7 @@ import (
 
 	"github.com/hashicorp/yamux"
 
-	"github.com/KumaVolt/tunl/internal/proto"
+	"github.com/KumaVolt/tunnelcove/internal/proto"
 )
 
 // Config configures an edge server.
@@ -83,7 +83,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintf(w, "ok %d\n", s.Count())
 			return
 		}
-		fmt.Fprintf(w, "tunl edge for %s\n", s.cfg.Domain)
+		fmt.Fprintf(w, "tunnelcove edge for %s\n", s.cfg.Domain)
 	case strings.HasSuffix(host, "."+s.cfg.Domain):
 		sub := strings.TrimSuffix(host, "."+s.cfg.Domain)
 		s.mu.RLock()
@@ -242,7 +242,7 @@ func newProxy(sess *yamux.Session) *httputil.ReverseProxy {
 		Transport:     tr,
 		FlushInterval: -1,
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			http.Error(w, "tunl: could not reach the local service behind this tunnel", http.StatusBadGateway)
+			http.Error(w, "tunnelcove: could not reach the local service behind this tunnel", http.StatusBadGateway)
 		},
 	}
 }

@@ -1,4 +1,4 @@
-// Package proto defines the handshake exchanged between the tunl client and
+// Package proto defines the handshake exchanged between the tunnelcove client and
 // server before the connection is turned into a multiplexed yamux session.
 package proto
 
@@ -9,10 +9,10 @@ import (
 )
 
 // ConnectPath is the HTTP path the client upgrades to open a tunnel.
-const ConnectPath = "/_tunl/connect"
+const ConnectPath = "/_tunnelcove/connect"
 
 // UpgradeProtocol is the value of the Upgrade header used for the control connection.
-const UpgradeProtocol = "tunl/1"
+const UpgradeProtocol = "tunnelcove/1"
 
 // Hello is sent by the client right after the HTTP upgrade.
 type Hello struct {

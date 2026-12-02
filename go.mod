@@ -1,4 +1,4 @@
-module github.com/KumaVolt/tunl
+module github.com/KumaVolt/tunnelcove
 
 go 1.26.0
 
