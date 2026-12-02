@@ -8,29 +8,31 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/caddyserver/certmagic"
-	"github.com/libdns/cloudflare"
 
-	"github.com/KumaVolt/tunnelcove/internal/client"
-	"github.com/KumaVolt/tunnelcove/internal/server"
+	"github.com/KumaVolt/tunnelcove/client"
+	"github.com/KumaVolt/tunnelcove/inspect"
+	"github.com/KumaVolt/tunnelcove/server"
 )
 
 var version = "dev"
 
-const defaultServer = "https://tunnelcove.dev"
+const defaultServer = "https://sharedwith.tunnelcove.com"
 
 const usage = `tunnelcove - expose local servers to the internet
 
 Usage:
   tunnelcove http <port|host:port> [flags]   start an HTTP tunnel
-  tunnelcove server [flags]                  run an edge server (self-hosting)
+  tunnelcove server --domain <host> [flags]  self-host: serve one tunnel on your own domain
   tunnelcove version
 
 Run "tunnelcove <command> -h" for flags.
@@ -76,7 +78,9 @@ func runHTTP(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("http", flag.ExitOnError)
 	srv := fs.String("server", env("TUNNELCOVE_SERVER", defaultServer), "edge server URL (env TUNNELCOVE_SERVER)")
 	token := fs.String("token", os.Getenv("TUNNELCOVE_TOKEN"), "auth token (env TUNNELCOVE_TOKEN)")
-	sub := fs.String("subdomain", "", "request a specific subdomain")
+	sub := fs.String("subdomain", "", "reserved subdomain to use (hosted service)")
+	hostname := fs.String("hostname", "", "verified custom domain to use (hosted service)")
+	inspectAddr := fs.String("inspect", env("TUNNELCOVE_INSPECT", "127.0.0.1:4040"), `address for the request inspector, or "off"`)
 	insecure := fs.Bool("insecure", false, "skip TLS verification of the edge server")
 	// Allow "tunnelcove http 3000 --subdomain x" as well as flags first.
 	var target string
@@ -94,74 +98,103 @@ func runHTTP(ctx context.Context, args []string) error {
 		target = "localhost:" + target
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+
+	rec := inspect.NewRecorder(target, 500)
+	rec.OnEntry = func(e *inspect.Entry) {
+		fmt.Printf("%s  %-6s %-4d %6dms  %s\n", e.StartedAt.Local().Format("15:04:05"), e.Method, e.Status, e.DurationMS, e.Path)
+	}
+	inspectorURL := ""
+	if *inspectAddr != "off" {
+		ln, err := listenNear(*inspectAddr)
+		if err != nil {
+			log.Warn("inspector disabled", "err", err)
+		} else {
+			inspectorURL = "http://" + ln.Addr().String()
+			hs := &http.Server{Handler: rec.Handler(client.LocalProxy(target, log)), ReadHeaderTimeout: 10 * time.Second}
+			go func() { _ = hs.Serve(ln) }()
+			defer hs.Close()
+		}
+	}
 	return client.Run(ctx, client.Options{
-		Server: *srv, Token: *token, Subdomain: *sub, LocalAddr: target,
-		InsecureSkipVerify: *insecure, Logger: log,
+		Server: *srv, Token: *token, Subdomain: *sub, Hostname: *hostname, LocalAddr: target,
+		InsecureSkipVerify: *insecure, Recorder: rec, Logger: log,
 	}, func(url string) {
-		fmt.Printf("Forwarding  %s  ->  http://%s\n", url, target)
+		rec.SetPublicURL(url)
+		fmt.Printf("\nTunnelcove\n\n  Forwarding   %s  ->  http://%s\n", url, target)
+		if inspectorURL != "" {
+			fmt.Printf("  Inspector    %s\n", inspectorURL)
+		}
+		fmt.Println()
 	})
+}
+
+// listenNear listens on addr, or on the next free port if it is taken.
+func listenNear(addr string) (net.Listener, error) {
+	host, portStr, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		return nil, err
+	}
+	for i := 0; i < 20; i++ {
+		ln, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port+i)))
+		if err == nil {
+			return ln, nil
+		}
+	}
+	return nil, fmt.Errorf("no free port near %s", addr)
 }
 
 func runServer(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("server", flag.ExitOnError)
-	domain := fs.String("domain", os.Getenv("TUNNELCOVE_DOMAIN"), "base domain; tunnels get <name>.<domain> (env TUNNELCOVE_DOMAIN)")
-	listen := fs.String("listen", env("TUNNELCOVE_LISTEN", ":8080"), "listen address when TLS is off")
-	tlsMode := fs.String("tls", env("TUNNELCOVE_TLS", "off"), `"off" (plain HTTP, put it behind a proxy) or "auto" (Let's Encrypt wildcard via Cloudflare DNS)`)
-	email := fs.String("acme-email", os.Getenv("TUNNELCOVE_ACME_EMAIL"), "email for Let's Encrypt")
-	tokens := fs.String("tokens", os.Getenv("TUNNELCOVE_TOKENS"), "comma-separated accepted client tokens; empty = open server (env TUNNELCOVE_TOKENS)")
-	dataDir := fs.String("data", env("TUNNELCOVE_DATA", "./data"), "directory for certificates and state")
+	domain := fs.String("domain", os.Getenv("TUNNELCOVE_DOMAIN"), "hostname the tunnel is served on, e.g. dev.example.com (env TUNNELCOVE_DOMAIN)")
+	token := fs.String("token", os.Getenv("TUNNELCOVE_TOKEN"), "token clients must send; empty = anyone can connect (env TUNNELCOVE_TOKEN)")
+	tlsMode := fs.String("tls", env("TUNNELCOVE_TLS", "auto"), `"auto" (Let's Encrypt on :443, needs ports 80 and 443) or "off" (plain HTTP on --listen, for use behind a reverse proxy)`)
+	listen := fs.String("listen", env("TUNNELCOVE_LISTEN", ":8080"), "listen address when --tls off")
+	email := fs.String("acme-email", os.Getenv("TUNNELCOVE_ACME_EMAIL"), "email for Let's Encrypt (optional)")
+	dataDir := fs.String("data", env("TUNNELCOVE_DATA", "./data"), "directory for certificates")
 	_ = fs.Parse(args)
 	if *domain == "" {
-		return errors.New("--domain is required")
+		return errors.New("--domain is required, e.g. --domain dev.example.com (point its DNS A record at this server)")
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	var toks []string
-	for _, t := range strings.Split(*tokens, ",") {
-		if t = strings.TrimSpace(t); t != "" {
-			toks = append(toks, t)
-		}
+	if *token == "" {
+		log.Warn("no --token set: anyone who knows the domain can take over the tunnel")
 	}
-	if len(toks) == 0 {
-		log.Warn("no tokens configured: anyone can open tunnels on this server")
-	}
+	auth := server.SingleHost{Host: *domain, Token: *token}
 
 	switch *tlsMode {
 	case "off":
-		port := ""
-		if i := strings.LastIndex(*listen, ":"); i >= 0 {
-			port = (*listen)[i+1:]
-		}
-		scheme := env("TUNNELCOVE_PUBLIC_SCHEME", "http")
-		pubPort := env("TUNNELCOVE_PUBLIC_PORT", port)
-		h := server.New(server.Config{Domain: *domain, PublicScheme: scheme, PublicPort: pubPort, Tokens: toks, Logger: log})
+		scheme := env("TUNNELCOVE_PUBLIC_SCHEME", "https")
+		h := server.New(server.Config{ControlHost: *domain, Authorizer: auth, PublicScheme: scheme, PublicPort: os.Getenv("TUNNELCOVE_PUBLIC_PORT"), Logger: log})
 		hs := &http.Server{Addr: *listen, Handler: h, ReadHeaderTimeout: 15 * time.Second}
-		log.Info("tunnelcove server listening", "addr", *listen, "domain", *domain)
-		return serve(ctx, hs, func() error { return hs.ListenAndServe() })
+		log.Info("tunnelcove server listening (plain HTTP, put a TLS proxy in front)", "addr", *listen, "domain", *domain)
+		return serve(ctx, hs, hs.ListenAndServe)
 	case "auto":
-		cfToken := os.Getenv("CLOUDFLARE_API_TOKEN")
-		if cfToken == "" {
-			return errors.New("--tls auto needs CLOUDFLARE_API_TOKEN for the wildcard certificate (DNS-01)")
-		}
 		certmagic.Default.Storage = &certmagic.FileStorage{Path: *dataDir + "/certs"}
 		certmagic.DefaultACME.Agreed = true
 		certmagic.DefaultACME.Email = *email
-		certmagic.DefaultACME.DNS01Solver = &certmagic.DNS01Solver{
-			DNSManager: certmagic.DNSManager{DNSProvider: &cloudflare.Provider{APIToken: cfToken}},
-		}
 		cm := certmagic.NewDefault()
-		if err := cm.ManageSync(ctx, []string{*domain, "*." + *domain}); err != nil {
-			return fmt.Errorf("obtaining certificates: %w", err)
+		acme := certmagic.NewACMEIssuer(cm, certmagic.DefaultACME)
+		redirect := &http.Server{Addr: ":80", ReadHeaderTimeout: 15 * time.Second, Handler: acme.HTTPChallengeHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusMovedPermanently)
+		}))}
+		go func() {
+			if err := redirect.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Error("port 80", "err", err)
+			}
+		}()
+		defer redirect.Close()
+		if err := cm.ManageSync(ctx, []string{*domain}); err != nil {
+			return fmt.Errorf("obtaining certificate for %s: %w", *domain, err)
 		}
 		tlsCfg := cm.TLSConfig()
-		tlsCfg.NextProtos = []string{"http/1.1"} // tunnel control connections need HTTP/1.1 upgrades
-		h := server.New(server.Config{Domain: *domain, PublicScheme: "https", PublicPort: "443", Tokens: toks, Logger: log})
-		hs := &http.Server{Addr: ":443", Handler: h, TLSConfig: tlsCfg, ReadHeaderTimeout: 15 * time.Second}
-		redirect := &http.Server{Addr: ":80", ReadHeaderTimeout: 15 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusMovedPermanently)
-		})}
-		go func() { _ = redirect.ListenAndServe() }()
-		defer redirect.Close()
-		log.Info("tunnelcove server listening", "addr", ":443", "domain", *domain)
+		tlsCfg.NextProtos = []string{"http/1.1", "acme-tls/1"} // tunnel connections need HTTP/1.1 upgrades
+		h := server.New(server.Config{ControlHost: *domain, Authorizer: auth, PublicScheme: "https", Logger: log})
+		hs := &http.Server{Handler: h, ReadHeaderTimeout: 15 * time.Second}
+		log.Info("tunnelcove server listening", "addr", ":443", "url", "https://"+*domain)
 		return serve(ctx, hs, func() error {
 			ln, err := tls.Listen("tcp", ":443", tlsCfg)
 			if err != nil {

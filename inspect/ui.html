@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tunnelcove Inspector</title>
+<style>
+:root {
+  --bg:#ffffff; --panel:#f7f7f8; --fg:#18181b; --muted:#71717a; --line:#e4e4e7; --sel:#f0f5ff;
+  --accent:#0e7490; --accent-soft:#e0f2f7; --ok:#15803d; --ok-bg:#dcfce7; --redir:#1d4ed8; --redir-bg:#dbeafe;
+  --warn:#a16207; --warn-bg:#fef3c7; --err:#b91c1c; --err-bg:#fee2e2; --code:#f4f4f5;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg:#0f0f11; --panel:#17171a; --fg:#ececef; --muted:#a1a1aa; --line:#27272a; --sel:#132235;
+    --accent:#22d3ee; --accent-soft:#0e2a33; --ok:#4ade80; --ok-bg:#12301e; --redir:#93c5fd; --redir-bg:#172554;
+    --warn:#facc15; --warn-bg:#3a2e07; --err:#f87171; --err-bg:#3b1212; --code:#1c1c20;
+  }
+}
+:root[data-theme="dark"] {
+  --bg:#0f0f11; --panel:#17171a; --fg:#ececef; --muted:#a1a1aa; --line:#27272a; --sel:#132235;
+  --accent:#22d3ee; --accent-soft:#0e2a33; --ok:#4ade80; --ok-bg:#12301e; --redir:#93c5fd; --redir-bg:#172554;
+  --warn:#facc15; --warn-bg:#3a2e07; --err:#f87171; --err-bg:#3b1212; --code:#1c1c20;
+}
+* { box-sizing:border-box }
+html, body { margin:0; height:100% }
+body { font:14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--fg); display:flex; flex-direction:column; }
+button { font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:6px 12px; cursor:pointer; display:inline-flex; gap:6px; align-items:center; }
+button:hover { background:var(--panel) }
+button.icon { padding:6px 8px }
+svg { width:16px; height:16px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round }
+header { display:flex; align-items:center; gap:16px; padding:12px 16px; border-bottom:1px solid var(--line); }
+.brand { display:flex; align-items:center; gap:10px; font-weight:700; font-size:18px; white-space:nowrap }
+.brand small { display:block; font-weight:400; font-size:12px; color:var(--muted) }
+.urlbar { flex:1; max-width:640px; margin:0 auto; display:flex; align-items:center; border:1px solid var(--line); border-radius:10px; background:var(--panel); overflow:hidden }
+.urlbar a { flex:1; padding:8px 12px; color:var(--fg); text-decoration:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.urlbar button { border:0; border-left:1px solid var(--line); border-radius:0; background:transparent }
+main { flex:1; display:grid; grid-template-columns:minmax(300px, 380px) 1fr; min-height:0 }
+aside { border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0 }
+aside h2 { margin:14px 16px 8px; font-size:15px }
+.tools { display:flex; gap:6px; padding:0 16px 10px }
+.tools input { flex:1; min-width:0; font:inherit; color:inherit; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px 10px }
+.cols, .row { display:grid; grid-template-columns:52px 1fr 64px; gap:10px; align-items:center; padding:0 16px }
+.cols { color:var(--muted); font-size:13px; padding-bottom:6px; border-bottom:1px solid var(--line) }
+.cols span:last-child, .row .dur { text-align:right }
+#list { overflow:auto; flex:1 }
+.row { padding-top:12px; padding-bottom:12px; border-bottom:1px solid var(--line); cursor:pointer }
+.row:hover { background:var(--panel) } .row.sel { background:var(--sel) }
+.row .url { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.row .dur { color:var(--muted); font-variant-numeric:tabular-nums }
+.badge { display:inline-block; min-width:40px; text-align:center; font-weight:600; font-size:12px; padding:2px 8px; border-radius:999px; background:var(--ok-bg); color:var(--ok) }
+.badge.s3 { background:var(--redir-bg); color:var(--redir) } .badge.s4 { background:var(--warn-bg); color:var(--warn) } .badge.s5, .badge.s0 { background:var(--err-bg); color:var(--err) }
+.empty { color:var(--muted); text-align:center; padding:28px 16px }
+section#detail { overflow:auto; min-height:0 }
+.dhead { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-start; justify-content:space-between; padding:18px 24px 0 }
+.dhead h1 { font-size:17px; margin:0; display:flex; gap:10px; align-items:center; flex-wrap:wrap; word-break:break-all }
+.dhead .meta { color:var(--muted); margin-top:6px }
+.status-text { font-weight:600 }
+.actions { display:flex; gap:8px }
+.tabs { display:flex; gap:20px; padding:0 24px; margin-top:16px; border-bottom:1px solid var(--line) }
+.tabs button { border:0; border-radius:0; background:none; padding:10px 0; color:var(--muted); border-bottom:2px solid transparent }
+.tabs button.on { color:var(--accent); border-bottom-color:var(--accent) }
+.pane { padding:16px 24px 32px }
+.card { border:1px solid var(--line); border-radius:12px; margin-bottom:16px; overflow:hidden }
+.card > .ch { display:flex; align-items:center; justify-content:space-between; padding:10px 14px; background:var(--panel); cursor:pointer; user-select:none; font-weight:600 }
+.card.closed .cb { display:none }
+.card.closed .chev { transform:rotate(-90deg) }
+table { width:100%; border-collapse:collapse; font:13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace }
+th { text-align:left; font:600 13px/1.5 ui-sans-serif, system-ui, sans-serif; color:var(--muted); padding:10px 14px; border-bottom:1px solid var(--line) }
+td { padding:10px 14px; border-bottom:1px solid var(--line); vertical-align:top; word-break:break-all }
+td:first-child { width:30%; min-width:110px; color:var(--muted); word-break:normal; overflow-wrap:anywhere }
+tr:last-child td { border-bottom:0 }
+pre { margin:0; padding:14px; background:var(--code); font:13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space:pre-wrap; word-break:break-all; max-height:60vh; overflow:auto }
+.toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:var(--fg); color:var(--bg); padding:8px 14px; border-radius:8px; opacity:0; transition:opacity .2s; pointer-events:none }
+.toast.show { opacity:1 }
+@media (max-width:760px) {
+  main { grid-template-columns:1fr; grid-template-rows:45vh auto }
+  aside { border-right:0; border-bottom:1px solid var(--line) }
+  header { flex-wrap:wrap } .urlbar { order:3; flex-basis:100%; max-width:none }
+  .dhead, .tabs, .pane { padding-left:16px; padding-right:16px }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 24 24" style="width:28px;height:28px;color:var(--accent)"><path d="M3 20a9 9 0 0 1 18 0"/><path d="M7 20a5 5 0 0 1 10 0"/><path d="M11 20a1 1 0 0 1 2 0"/></svg>
+    <div>Tunnelcove<small>Inspector</small></div>
+  </div>
+  <div class="urlbar">
+    <a id="pub" href="#" target="_blank" rel="noopener">Connecting…</a>
+    <button id="copyurl" title="Copy URL"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
+  </div>
+  <button class="icon" id="theme" title="Toggle theme"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+</header>
+<main>
+  <aside>
+    <h2>Requests</h2>
+    <div class="tools">
+      <input id="search" type="search" placeholder="Search…  (/)">
+      <button class="icon" id="clear" title="Clear requests"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg></button>
+    </div>
+    <div class="cols"><span>Status</span><span>URL</span><span>Duration</span></div>
+    <div id="list"><div class="empty">Waiting for requests…</div></div>
+  </aside>
+  <section id="detail"><div class="empty">Select a request to see its details.</div></section>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const STATUS = {200:'OK',201:'Created',204:'No Content',301:'Moved Permanently',302:'Found',304:'Not Modified',400:'Bad Request',401:'Unauthorized',403:'Forbidden',404:'Not Found',405:'Method Not Allowed',422:'Unprocessable Entity',429:'Too Many Requests',500:'Internal Server Error',501:'Not Implemented',502:'Bad Gateway',503:'Service Unavailable',504:'Gateway Timeout'};
+let data = [], selected = null, tab = 'request', publicURL = '', closed = {};
+
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 1400); }
+async function copy(text, msg) { try { await navigator.clipboard.writeText(text); toast(msg || 'Copied'); } catch { toast('Copy failed'); } }
+function badge(code) { return `<span class="badge s${String(code || 0)[0]}">${code || 'ERR'}</span>`; }
+function headerVal(h, k) { for (const [key, v] of Object.entries(h || {})) if (key.toLowerCase() === k) return v.join(', '); return ''; }
+
+// Theme
+try { const t = localStorage.getItem('tc-theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
+$('#theme').onclick = () => {
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  const cur = document.documentElement.dataset.theme || (dark ? 'dark' : 'light');
+  const next = cur === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem('tc-theme', next); } catch {}
+};
+
+async function info() {
+  try {
+    const i = await (await fetch('/api/info')).json();
+    publicURL = i.public_url || '';
+    const a = $('#pub'); a.textContent = publicURL || 'Connecting…'; a.href = publicURL || '#';
+  } catch {}
+}
+$('#copyurl').onclick = () => publicURL && copy(publicURL, 'URL copied');
+
+async function load() {
+  try { data = (await (await fetch('/api/requests')).json()).requests || []; } catch { return; }
+  renderList();
+}
+function renderList() {
+  const q = $('#search').value.trim().toLowerCase();
+  const rows = data.filter(e => !q || `${e.method} ${e.path} ${e.status}`.toLowerCase().includes(q));
+  const list = $('#list');
+  if (!rows.length) { list.innerHTML = `<div class="empty">${data.length ? 'No requests match your search' : 'Waiting for requests…'}</div>`; return; }
+  list.innerHTML = rows.map(e => `<div class="row ${e.id === selected ? 'sel' : ''}" data-id="${e.id}">
+      ${badge(e.status)}<span class="url" title="${esc(e.method + ' ' + e.path)}">${esc(e.method)} ${esc(e.path)}${e.replay ? ' ↻' : ''}</span><span class="dur">${e.duration_ms}ms</span></div>`).join('')
+    + `<div class="empty">No more requests to show</div>`;
+  list.querySelectorAll('.row').forEach(el => el.onclick = () => { selected = el.dataset.id; renderList(); renderDetail(); });
+}
+
+function curl(e) {
+  const base = publicURL || ('http://' + e.host);
+  const parts = [`curl -X ${e.method} '${(base + e.path).replace(/'/g, "'\\''")}'`];
+  for (const [k, vs] of Object.entries(e.request_headers || {})) {
+    if (/^(x-forwarded-|x-tunnelcove-|content-length$|accept-encoding$)/i.test(k)) continue;
+    for (const v of vs) parts.push(`-H '${(k + ': ' + v).replace(/'/g, "'\\''")}'`);
+  }
+  if (e.request_body) parts.push(`--data-raw '${e.request_body.replace(/'/g, "'\\''")}'`);
+  return parts.join(' \\\n  ');
+}
+
+function pretty(body, h) {
+  if (!body) return '';
+  if (headerVal(h, 'content-type').includes('json')) { try { return JSON.stringify(JSON.parse(body), null, 2); } catch {} }
+  return body;
+}
+function card(id, title, inner, extra = '') {
+  return `<div class="card ${closed[id] ? 'closed' : ''}" data-card="${id}">
+    <div class="ch"><span>${title} <svg class="chev" viewBox="0 0 24 24" style="vertical-align:-3px;transition:transform .15s"><path d="m6 9 6 6 6-6"/></svg></span>${extra}</div>
+    <div class="cb">${inner}</div></div>`;
+}
+function kvTable(obj) {
+  const rows = Object.entries(obj);
+  if (!rows.length) return '<div class="empty">None</div>';
+  return `<table><thead><tr><th>Key</th><th>Value</th></tr></thead><tbody>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(Array.isArray(v) ? v.join(', ') : v)}</td></tr>`).join('')}</tbody></table>`;
+}
+function bodyCard(id, body, h, trunc) {
+  const b = pretty(body, h);
+  return card(id, 'Body', b ? `<pre>${esc(b)}${trunc ? '\n… truncated (first 1 MB shown)' : ''}</pre>` : '<div class="empty">No body</div>',
+    b ? `<button data-copy="${id}">Copy</button>` : '');
+}
+
+function renderDetail() {
+  const e = data.find(x => x.id === selected);
+  const d = $('#detail');
+  if (!e) { d.innerHTML = '<div class="empty">Select a request to see its details.</div>'; return; }
+  const when = new Date(e.started_at);
+  const stamp = `${when.getFullYear()}-${String(when.getMonth()+1).padStart(2,'0')}-${String(when.getDate()).padStart(2,'0')} ${when.toLocaleTimeString([], {hour12:false})}`;
+  const query = {}; try { new URL(e.path, 'http://x').searchParams.forEach((v, k) => { (query[k] ||= []).push(v); }); } catch {}
+  let pane;
+  if (tab === 'request') {
+    pane = (Object.keys(query).length ? card('query', 'Query parameters', kvTable(query)) : '')
+      + card('reqh', 'Headers', kvTable(e.request_headers || {}))
+      + bodyCard('reqb', e.request_body, e.request_headers, e.request_body_truncated);
+  } else {
+    pane = card('resh', 'Headers', kvTable(e.response_headers || {}))
+      + bodyCard('resb', e.response_body, e.response_headers, e.response_body_truncated);
+  }
+  d.innerHTML = `
+    <div class="dhead">
+      <div>
+        <h1>${esc(e.method)} ${esc(e.path)} ${badge(e.status)} <span class="status-text" style="color:var(--${e.status >= 500 || !e.status ? 'err' : e.status >= 400 ? 'warn' : e.status >= 300 ? 'redir' : 'ok'})">${STATUS[e.status] || ''}</span></h1>
+        <div class="meta">Received on ${stamp} · Took ${e.duration_ms}ms to resolve${e.replay ? ' · Replay' : ''}</div>
+      </div>
+      <div class="actions">
+        <button id="replay"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Replay</button>
+        <button id="curl"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>Copy as cURL</button>
+      </div>
+    </div>
+    <div class="tabs"><button data-tab="request" class="${tab === 'request' ? 'on' : ''}">Request</button><button data-tab="response" class="${tab === 'response' ? 'on' : ''}">Response</button></div>
+    <div class="pane">${pane}</div>`;
+  d.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; renderDetail(); });
+  d.querySelectorAll('.card .ch').forEach(h => h.onclick = ev => {
+    if (ev.target.closest('button')) return;
+    const id = h.parentElement.dataset.card; closed[id] = !closed[id]; h.parentElement.classList.toggle('closed');
+  });
+  d.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => copy(b.dataset.copy === 'reqb' ? e.request_body : e.response_body, 'Body copied'));
+  $('#curl').onclick = () => copy(curl(e), 'cURL command copied');
+  $('#replay').onclick = async () => {
+    const r = await fetch(`/api/requests/${e.id}/replay`, {method: 'POST'});
+    if (r.ok) { const n = await r.json(); selected = n.id; await load(); renderDetail(); toast('Replayed'); } else toast('Replay failed');
+  };
+}
+
+$('#search').oninput = renderList;
+$('#clear').onclick = async () => { await fetch('/api/requests', {method: 'DELETE'}); data = []; selected = null; renderList(); renderDetail(); };
+document.addEventListener('keydown', ev => {
+  if (ev.key === '/' && document.activeElement !== $('#search')) { ev.preventDefault(); $('#search').focus(); }
+});
+info(); load(); setInterval(() => { load(); if (!publicURL) info(); }, 1000);
+</script>
+</body>
+</html>

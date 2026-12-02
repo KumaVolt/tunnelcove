@@ -1,67 +1,119 @@
 # Tunnelcove
 
-Open-source tunnels to localhost. One Go binary is both the client and the server,
-so you can use the hosted service or run your own edge in a minute.
+Share your localhost with one command, and see every request in a local inspector.
 
 ```sh
 tunnelcove http 3000
-# Forwarding  https://swift-fox-0421.tunnelcove.dev  ->  http://localhost:3000
+
+Tunnelcove
+
+  Forwarding   https://swift-fox-0421.sharedwith.tunnelcove.com  ->  http://localhost:3000
+  Inspector    http://127.0.0.1:4040
 ```
 
-> Status: early. Step 1 of the roadmap (HTTP tunnels, subdomains, wildcard TLS) works.
+Tunnelcove is open source (MIT). Use the hosted service at [tunnelcove.com](https://tunnelcove.com),
+or run your own server on any VPS with one command.
 
-## Client
+![Request inspector](docs/inspector.png)
+
+## Install
 
 ```sh
-tunnelcove http 3000                       # random subdomain
-tunnelcove http 3000 --subdomain myapp     # https://myapp.<domain>
-tunnelcove http 192.168.1.10:8080          # any host:port
+go install github.com/KumaVolt/tunnelcove/cmd/tunnelcove@latest
+```
+
+Prebuilt binaries for macOS, Linux and Windows will follow with the first release.
+
+## Share a local app
+
+```sh
+tunnelcove http 3000                 # localhost:3000
+tunnelcove http 192.168.1.10:8080    # any host:port on your network
 ```
 
 | Flag | Env | Default |
 |---|---|---|
-| `--server` | `TUNNELCOVE_SERVER` | `https://tunnelcove.dev` |
+| `--server` | `TUNNELCOVE_SERVER` | `https://sharedwith.tunnelcove.com` |
 | `--token` | `TUNNELCOVE_TOKEN` | none |
-| `--subdomain` | | random |
-| `--insecure` | | false (skip TLS verification of the edge) |
+| `--inspect` | `TUNNELCOVE_INSPECT` | `127.0.0.1:4040` (`off` to disable) |
+| `--subdomain` | | hosted service: one of your reserved names |
+| `--hostname` | | hosted service: one of your verified custom domains |
 
-The client reconnects automatically with backoff. WebSockets and streaming responses work.
+The tunnel reconnects by itself when your network drops. WebSockets, server-sent events and
+streaming responses pass through. The `Host` header is kept, so apps see the public hostname.
 
-## Self-hosting an edge
+## Request inspector
 
-You need a server with ports 80 and 443 open, a domain on Cloudflare DNS and two records:
-`example.com` and `*.example.com`, both pointing at the server.
+While a tunnel runs, open `http://127.0.0.1:4040` to:
+
+- see every request with status and duration, and search them
+- view request and response headers, query parameters and bodies (JSON pretty-printed)
+- replay a request against your local app with one click, handy for webhooks
+- copy a request as a cURL command
+
+The inspector only listens on `127.0.0.1` and keeps the last 500 requests in memory.
+
+## Self-hosting: one tunnel on your own domain
+
+The open-source server serves **one tunnel on one URL**, such as `dev.example.com`.
+It needs no wildcard DNS and no DNS provider API.
+
+1. Point an A record for `dev.example.com` at your server.
+2. On the server, with ports 80 and 443 free:
+
+   ```sh
+   tunnelcove server --domain dev.example.com --token "$(openssl rand -hex 16)"
+   ```
+
+   It gets a Let's Encrypt certificate by itself.
+3. On your laptop:
+
+   ```sh
+   tunnelcove http 3000 --server https://dev.example.com --token <the token>
+   ```
+
+**Already running a web server on 80/443?** Run Tunnelcove on an internal port and proxy to it:
 
 ```sh
-export CLOUDFLARE_API_TOKEN=...      # Zone.DNS edit permission, used for the wildcard certificate
-export TUNNELCOVE_TOKENS=token1,token2     # leave empty for an open server
-tunnelcove server --domain example.com --tls auto --acme-email you@example.com
+tunnelcove server --domain dev.example.com --token <token> --tls off --listen 127.0.0.1:8080
 ```
 
-Then on your laptop: `tunnelcove http 3000 --server https://example.com --token token1`.
+Caddy:
 
-Behind your own reverse proxy (Caddy, nginx, Traefik), run plain HTTP and let the proxy do TLS:
-
-```sh
-TUNNELCOVE_PUBLIC_SCHEME=https TUNNELCOVE_PUBLIC_PORT=443 tunnelcove server --domain example.com --listen :8080
 ```
+dev.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+nginx (inside the `server` block for `dev.example.com`, with your usual TLS settings):
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;  # map $http_upgrade $connection_upgrade { default upgrade; '' close; }
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_buffering off;
+    proxy_read_timeout 1h;
+}
+```
+
+Need more than one URL, random or reserved names, custom domains, or a team? That is what the
+hosted service at [tunnelcove.com](https://tunnelcove.com) is for.
 
 ## How it works
 
-The client opens one connection to the edge (`GET /_tunnelcove/connect` with `Upgrade: tunnelcove/1`),
-authenticates, and the connection becomes a [yamux](https://github.com/hashicorp/yamux) session.
-For every request to `<name>.<domain>` the edge opens a stream over that session, and the client
-pipes it to the local port. Only one outbound connection on 443 is needed, so it works behind NAT
-and most firewalls.
+The client opens one outbound connection to the server (`GET /_tunnelcove/connect` with
+`Upgrade: tunnelcove/1`), authenticates, and the connection becomes a
+[yamux](https://github.com/hashicorp/yamux) session. For each public request the server opens a
+stream over that session, and the client proxies it to your local app. Only one outbound
+connection on port 443 is needed, so it works behind NAT and most firewalls.
 
-## Roadmap
-
-1. ✅ Tunnel core: HTTP, subdomains, wildcard TLS, self-hosting
-2. Public REST API (OpenAPI), accounts, reserved subdomains, custom domains, request inspector and replay
-3. MCP server for AI agents (`tunnelcove mcp`) and outgoing webhooks
-4. TCP tunnels, basic auth, IP allowlists, webhook signature verification, usage limits
-5. Billing and dashboard for the hosted service
-6. On-demand edge autoscaling (Oracle Cloud free tier + Hetzner)
+The server decides who may connect and on which hostname through a small `Authorizer`
+interface (`server.SingleHost` in this repo), so it can be embedded in other Go programs.
 
 ## Development
 

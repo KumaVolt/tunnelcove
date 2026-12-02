@@ -14,10 +14,14 @@ const ConnectPath = "/_tunnelcove/connect"
 // UpgradeProtocol is the value of the Upgrade header used for the control connection.
 const UpgradeProtocol = "tunnelcove/1"
 
+// HealthPath answers "ok <tunnels>" on the control host.
+const HealthPath = "/_tunnelcove/healthz"
+
 // Hello is sent by the client right after the HTTP upgrade.
 type Hello struct {
 	Token     string `json:"token,omitempty"`
 	Subdomain string `json:"subdomain,omitempty"` // requested subdomain, empty for random
+	Hostname  string `json:"hostname,omitempty"`  // verified custom domain to serve on
 	Version   string `json:"version"`
 }
 
@@ -25,6 +29,7 @@ type Hello struct {
 type Welcome struct {
 	OK    bool   `json:"ok"`
 	Error string `json:"error,omitempty"`
+	ID    string `json:"id,omitempty"`
 	URL   string `json:"url,omitempty"`
 	Host  string `json:"host,omitempty"`
 }

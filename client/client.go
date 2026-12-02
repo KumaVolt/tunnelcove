@@ -12,13 +12,16 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httputil"
 	"net/url"
-	"sync"
 	"time"
+
+	stdlog "log"
 
 	"github.com/hashicorp/yamux"
 
-	"github.com/KumaVolt/tunnelcove/internal/proto"
+	"github.com/KumaVolt/tunnelcove/inspect"
+	"github.com/KumaVolt/tunnelcove/proto"
 )
 
 // Version is reported to the server in the handshake.
@@ -30,13 +33,17 @@ type Options struct {
 	Server string
 	// Token authenticates the client. Optional for open servers.
 	Token string
-	// Subdomain requests a specific subdomain. Empty for random.
+	// Subdomain requests a specific subdomain (hosted service). Empty for random.
 	Subdomain string
+	// Hostname requests a verified custom domain (hosted service).
+	Hostname string
 	// LocalAddr is the address to forward to, e.g. localhost:3000.
 	LocalAddr string
 	// InsecureSkipVerify disables TLS verification (self-hosting with self-signed certs).
 	InsecureSkipVerify bool
-	Logger             *slog.Logger
+	// Recorder, if set, records every request for the inspector.
+	Recorder *inspect.Recorder
+	Logger   *slog.Logger
 }
 
 // ErrRejected is returned when the server refuses the tunnel; retrying will not help.
@@ -98,7 +105,7 @@ func Connect(ctx context.Context, o Options) (*Tunnel, error) {
 		return nil, fmt.Errorf("server answered %s: %s", resp.Status, body)
 	}
 	c := &bufConn{Conn: conn, r: br}
-	if err := proto.Write(c, proto.Hello{Token: o.Token, Subdomain: o.Subdomain, Version: Version}); err != nil {
+	if err := proto.Write(c, proto.Hello{Token: o.Token, Subdomain: o.Subdomain, Hostname: o.Hostname, Version: Version}); err != nil {
 		conn.Close()
 		return nil, err
 	}
@@ -122,57 +129,55 @@ func Connect(ctx context.Context, o Options) (*Tunnel, error) {
 	return &Tunnel{URL: w.URL, sess: sess, opts: o, log: log}, nil
 }
 
-// Serve forwards streams until the tunnel closes or ctx is done.
+// Serve proxies tunneled HTTP requests to the local address until the tunnel
+// closes or ctx is done.
 func (t *Tunnel) Serve(ctx context.Context) error {
+	srv := &http.Server{Handler: t.Handler(), ReadHeaderTimeout: time.Minute, ErrorLog: stdlog.New(io.Discard, "", 0)}
 	go func() {
 		select {
 		case <-ctx.Done():
-			t.sess.Close()
 		case <-t.sess.CloseChan():
 		}
+		srv.Close()
+		t.sess.Close()
 	}()
-	for {
-		stream, err := t.sess.Accept()
-		if err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			return fmt.Errorf("tunnel closed: %w", err)
-		}
-		go t.forward(stream)
+	err := srv.Serve(t.sess)
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
+	return fmt.Errorf("tunnel closed: %w", err)
 }
 
 // Close closes the tunnel.
 func (t *Tunnel) Close() error { return t.sess.Close() }
 
-func (t *Tunnel) forward(stream net.Conn) {
-	defer stream.Close()
-	local, err := net.DialTimeout("tcp", t.opts.LocalAddr, 10*time.Second)
-	if err != nil {
-		t.log.Warn("could not reach local service", "addr", t.opts.LocalAddr, "err", err)
-		_, _ = io.WriteString(stream, "HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\ntunnelcove: nothing is listening on "+t.opts.LocalAddr+"\n")
-		return
+// Handler is the handler serving tunneled requests: a reverse proxy to the
+// local address, wrapped by the recorder when one is configured.
+func (t *Tunnel) Handler() http.Handler {
+	h := LocalProxy(t.opts.LocalAddr, t.log)
+	if t.opts.Recorder != nil {
+		return t.opts.Recorder.Middleware(h)
 	}
-	defer local.Close()
-	pipe(stream, local)
+	return h
 }
 
-func pipe(a, b net.Conn) {
-	var wg sync.WaitGroup
-	wg.Add(2)
-	cp := func(dst, src net.Conn) {
-		defer wg.Done()
-		_, _ = io.Copy(dst, src)
-		if cw, ok := dst.(interface{ CloseWrite() error }); ok {
-			_ = cw.CloseWrite()
-		} else {
-			_ = dst.Close()
-		}
+// LocalProxy forwards requests (including WebSocket upgrades) to addr,
+// keeping the public Host header.
+func LocalProxy(addr string, log *slog.Logger) http.Handler {
+	return &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.Out.URL.Scheme = "http"
+			pr.Out.URL.Host = addr
+			pr.Out.Host = pr.In.Host
+		},
+		FlushInterval: -1,
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			if log != nil {
+				log.Warn("could not reach local service", "addr", addr, "err", err)
+			}
+			http.Error(w, "Tunnelcove: nothing is answering on "+addr+" on the computer running this tunnel", http.StatusBadGateway)
+		},
 	}
-	go cp(a, b)
-	go cp(b, a)
-	wg.Wait()
 }
 
 // Run connects and keeps the tunnel up, reconnecting with backoff. onConnect is
