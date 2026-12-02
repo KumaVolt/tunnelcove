@@ -35,6 +35,8 @@ type Grant struct {
 	Host string
 	// Owner identifies the account (empty for self-hosted).
 	Owner string
+	// Labels carry extra data for the embedding service (e.g. the plan).
+	Labels map[string]string
 }
 
 // Authorizer authenticates a client handshake and picks its hostname.
@@ -81,12 +83,13 @@ type Config struct {
 
 // TunnelInfo describes an active tunnel.
 type TunnelInfo struct {
-	ID        string    `json:"id"`
-	URL       string    `json:"public_url"`
-	Host      string    `json:"hostname"`
-	Owner     string    `json:"-"`
-	Remote    string    `json:"client_addr"`
-	StartedAt time.Time `json:"started_at"`
+	ID        string            `json:"id"`
+	URL       string            `json:"public_url"`
+	Host      string            `json:"hostname"`
+	Owner     string            `json:"-"`
+	Labels    map[string]string `json:"-"`
+	Remote    string            `json:"client_addr"`
+	StartedAt time.Time         `json:"started_at"`
 }
 
 type tunnel struct {
@@ -148,6 +151,17 @@ func (s *Server) Count() int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return len(s.tunnels)
+}
+
+// Lookup returns the active tunnel serving host.
+func (s *Server) Lookup(host string) (TunnelInfo, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	t, ok := s.tunnels[normHost(stripPort(host))]
+	if !ok || t.sess == nil {
+		return TunnelInfo{}, false
+	}
+	return t.TunnelInfo, true
 }
 
 // InUse reports whether a tunnel is (being) served on host.
@@ -282,7 +296,7 @@ func (s *Server) claim(ctx context.Context, h proto.Hello, remote string) (*tunn
 	if _, taken := s.tunnels[host]; taken {
 		return nil, fmt.Errorf("%s is already in use by another tunnel", host)
 	}
-	t := &tunnel{TunnelInfo: TunnelInfo{ID: newID(), Host: host, URL: s.PublicURL(host), Owner: g.Owner, Remote: remote, StartedAt: time.Now().UTC()}}
+	t := &tunnel{TunnelInfo: TunnelInfo{ID: newID(), Host: host, URL: s.PublicURL(host), Owner: g.Owner, Labels: g.Labels, Remote: remote, StartedAt: time.Now().UTC()}}
 	s.tunnels[host] = t
 	return t, nil
 }
