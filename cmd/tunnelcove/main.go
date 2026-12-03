@@ -207,7 +207,7 @@ func runServer(ctx context.Context, args []string) error {
 	switch *tlsMode {
 	case "off":
 		scheme := env("TUNNELCOVE_PUBLIC_SCHEME", "https")
-		h := server.New(server.Config{ControlHost: *domain, Authorizer: auth, PublicScheme: scheme, PublicPort: os.Getenv("TUNNELCOVE_PUBLIC_PORT"), Logger: log})
+		h := server.New(server.Config{ControlHost: *domain, Authorizer: auth, PublicScheme: scheme, PublicPort: os.Getenv("TUNNELCOVE_PUBLIC_PORT"), Logger: log, TrustProxyHeaders: true})
 		hs := &http.Server{Addr: *listen, Handler: h, ReadHeaderTimeout: 15 * time.Second}
 		log.Info("tunnelcove server listening (plain HTTP, put a TLS proxy in front)", "addr", *listen, "domain", *domain)
 		return serve(ctx, hs, hs.ListenAndServe)

@@ -210,3 +210,48 @@ func TestOpenCloseHooks(t *testing.T) {
 		t.Fatal("OnClose not called")
 	}
 }
+
+func TestForwardedHeaders(t *testing.T) {
+	var got http.Header
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+	}))
+	defer local.Close()
+	addr, hc := edge(t, "")
+	open(t, addr, client.Options{LocalAddr: strings.TrimPrefix(local.URL, "http://")})
+	req, _ := http.NewRequest("GET", "http://"+host+"/", nil)
+	req.Header.Set("Accept-Encoding", "") // send none
+	hc.Transport.(*http.Transport).DisableCompression = true
+	resp, err := hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if got.Get("X-Forwarded-Proto") != "http" || got.Get("X-Forwarded-Host") != host || !strings.HasPrefix(got.Get("X-Forwarded-For"), "127.0.0.1") {
+		t.Fatalf("forwarded headers missing: %v", got)
+	}
+	if ae := got.Get("Accept-Encoding"); ae != "" {
+		t.Fatalf("proxy added Accept-Encoding %q", ae)
+	}
+}
+
+func TestNotFoundPage(t *testing.T) {
+	_, hc := edge(t, "")
+	req, _ := http.NewRequest("GET", "http://"+host+"/", nil)
+	req.Header.Set("Accept", "text/html")
+	resp, err := hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 404 || !strings.Contains(string(b), "No tunnel is running here") || !strings.Contains(resp.Header.Get("Content-Type"), "text/html") {
+		t.Fatalf("got %d %s", resp.StatusCode, b)
+	}
+	resp, _ = hc.Get("http://" + host + "/")
+	b, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.HasPrefix(string(b), "Tunnelcove: No tunnel is running here. Nothing is connected to") {
+		t.Fatalf("plain: %q", b)
+	}
+}

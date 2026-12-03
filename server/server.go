@@ -86,6 +86,10 @@ type Config struct {
 	// OnOpen and OnClose, when set, are called (in their own goroutine) when a
 	// tunnel starts serving and when it closes. Optional.
 	OnOpen, OnClose func(TunnelInfo)
+	// TrustProxyHeaders keeps X-Forwarded-Proto and X-Forwarded-Host from
+	// the incoming request. Set it only behind your own reverse proxy (Caddy,
+	// nginx) that sets them; otherwise visitors could fake them.
+	TrustProxyHeaders bool
 	// NotFound, when set, answers requests for hostnames with no tunnel.
 	// The default is a short Tunnelcove page. Optional.
 	NotFound http.Handler
@@ -288,7 +292,7 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	t.sess, t.proxy = sess, newProxy(sess)
+	t.sess, t.proxy = sess, newProxy(sess, s.cfg.TrustProxyHeaders)
 	s.mu.Unlock()
 	s.log.Info("tunnel opened", "host", t.Host, "owner", t.Owner, "remote", remote)
 	if s.cfg.OnOpen != nil {
@@ -333,7 +337,7 @@ func (s *Server) release(t *tunnel) {
 	}
 }
 
-func newProxy(sess *yamux.Session) *httputil.ReverseProxy {
+func newProxy(sess *yamux.Session, trust bool) *httputil.ReverseProxy {
 	tr := &http.Transport{
 		DialContext:           func(context.Context, string, string) (net.Conn, error) { return sess.Open() },
 		MaxIdleConns:          100,
@@ -348,6 +352,13 @@ func newProxy(sess *yamux.Session) *httputil.ReverseProxy {
 			pr.Out.URL.Host = pr.In.Host
 			pr.Out.Host = pr.In.Host
 			pr.SetXForwarded()
+			if trust {
+				for _, h := range []string{"X-Forwarded-Proto", "X-Forwarded-Host"} {
+					if v := pr.In.Header.Get(h); v != "" {
+						pr.Out.Header.Set(h, v)
+					}
+				}
+			}
 		},
 		Transport:     tr,
 		FlushInterval: -1,
