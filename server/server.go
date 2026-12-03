@@ -26,6 +26,7 @@ import (
 
 	"github.com/hashicorp/yamux"
 
+	"github.com/KumaVolt/tunnelcove/errpage"
 	"github.com/KumaVolt/tunnelcove/proto"
 )
 
@@ -85,6 +86,9 @@ type Config struct {
 	// OnOpen and OnClose, when set, are called (in their own goroutine) when a
 	// tunnel starts serving and when it closes. Optional.
 	OnOpen, OnClose func(TunnelInfo)
+	// NotFound, when set, answers requests for hostnames with no tunnel.
+	// The default is a short Tunnelcove page. Optional.
+	NotFound http.Handler
 }
 
 // TunnelInfo describes an active tunnel.
@@ -151,7 +155,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.cfg.Fallback.ServeHTTP(w, r)
 		return
 	}
-	http.Error(w, fmt.Sprintf("Tunnelcove: no tunnel is running for %s", host), http.StatusNotFound)
+	if s.cfg.NotFound != nil {
+		s.cfg.NotFound.ServeHTTP(w, r)
+		return
+	}
+	errpage.Write(w, r, http.StatusNotFound, "No tunnel is running here",
+		errpage.Text("Nothing is connected to "+host+" right now."),
+		"If this is your URL: start the tunnel again with "+errpage.Code("tunnelcove http")+". Random URLs change every time a tunnel connects.")
 }
 
 // Count returns the number of active tunnels.
@@ -330,6 +340,7 @@ func newProxy(sess *yamux.Session) *httputil.ReverseProxy {
 		MaxIdleConnsPerHost:   100,
 		IdleConnTimeout:       90 * time.Second,
 		ResponseHeaderTimeout: 5 * time.Minute,
+		DisableCompression:    true, // never add an Accept-Encoding the visitor didn't send
 	}
 	return &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -341,7 +352,8 @@ func newProxy(sess *yamux.Session) *httputil.ReverseProxy {
 		Transport:     tr,
 		FlushInterval: -1,
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			http.Error(w, "Tunnelcove: could not reach the tunnel client", http.StatusBadGateway)
+			errpage.Write(w, r, http.StatusBadGateway, "The tunnel isn't answering",
+				errpage.Text("The computer running this tunnel didn't respond. It may be reconnecting; try again in a few seconds."))
 		},
 	}
 }

@@ -40,6 +40,25 @@ Usage:
 Run "tunnelcove <command> -h" for flags.
 `
 
+const httpUsage = `Usage: tunnelcove http <port|host:port> [flags]
+
+Start an HTTP tunnel to a local port. Flags can go before or after the port.
+
+Examples:
+  tunnelcove http 3000                              random HTTPS URL
+  tunnelcove http 3000 --subdomain acme             a reserved name (Pro): https://acme.tunnelcove.dev
+  tunnelcove http 3000 --hostname dev.example.com   a verified custom domain (Pro)
+  tunnelcove http 192.168.1.20:8080                 a service on another machine in your network
+
+Flags:
+  --subdomain <name>    use one of your reserved names
+  --hostname <host>     use one of your verified custom domains
+  --inspect <addr|off>  request inspector address (default 127.0.0.1:4040, env TUNNELCOVE_INSPECT)
+  --token <token>       auth token (default: the one saved by "tunnelcove login", env TUNNELCOVE_TOKEN)
+  --server <url>        edge server (default https://tunnelcove.dev, env TUNNELCOVE_SERVER)
+  --insecure            skip TLS verification of the edge server (self-signed setups)
+`
+
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprint(os.Stderr, usage)
@@ -82,12 +101,13 @@ func env(key, def string) string {
 
 func runHTTP(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("http", flag.ExitOnError)
-	srv := fs.String("server", env("TUNNELCOVE_SERVER", defaultServer), "edge server URL (env TUNNELCOVE_SERVER)")
-	token := fs.String("token", env("TUNNELCOVE_TOKEN", savedToken()), "auth token (env TUNNELCOVE_TOKEN, or saved with tunnelcove login)")
-	sub := fs.String("subdomain", "", "reserved subdomain to use (hosted service)")
-	hostname := fs.String("hostname", "", "verified custom domain to use (hosted service)")
-	inspectAddr := fs.String("inspect", env("TUNNELCOVE_INSPECT", "127.0.0.1:4040"), `address for the request inspector, or "off"`)
-	insecure := fs.Bool("insecure", false, "skip TLS verification of the edge server")
+	srv := fs.String("server", env("TUNNELCOVE_SERVER", defaultServer), "")
+	token := fs.String("token", env("TUNNELCOVE_TOKEN", savedToken()), "")
+	sub := fs.String("subdomain", "", "")
+	hostname := fs.String("hostname", "", "")
+	inspectAddr := fs.String("inspect", env("TUNNELCOVE_INSPECT", "127.0.0.1:4040"), "")
+	insecure := fs.Bool("insecure", false, "")
+	fs.Usage = func() { fmt.Fprint(os.Stderr, httpUsage) }
 	// Allow "tunnelcove http 3000 --subdomain x" as well as flags first.
 	var target string
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -103,7 +123,12 @@ func runHTTP(ctx context.Context, args []string) error {
 	if !strings.Contains(target, ":") {
 		target = "localhost:" + target
 	}
-	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	log := slog.New(&tidyHandler{w: os.Stderr})
+	if c, err := net.DialTimeout("tcp", target, 2*time.Second); err != nil {
+		fmt.Fprintf(os.Stderr, "  ! Nothing is listening on %s yet. Visitors will see an error page until your app starts.\n", target)
+	} else {
+		c.Close()
+	}
 
 	rec := inspect.NewRecorder(target, 500)
 	rec.OnEntry = func(e *inspect.Entry) {

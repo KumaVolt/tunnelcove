@@ -20,6 +20,7 @@ import (
 
 	"github.com/hashicorp/yamux"
 
+	"github.com/KumaVolt/tunnelcove/errpage"
 	"github.com/KumaVolt/tunnelcove/inspect"
 	"github.com/KumaVolt/tunnelcove/proto"
 )
@@ -176,13 +177,25 @@ func LocalProxy(addr string, log *slog.Logger) http.Handler {
 			pr.Out.URL.Scheme = "http"
 			pr.Out.URL.Host = addr
 			pr.Out.Host = pr.In.Host
+			// The edge server set X-Forwarded-For/Host/Proto for the original
+			// visitor. Rewrite drops them from Out, so pass them on: apps need
+			// them to build https URLs (OAuth redirects, secure cookies).
+			for _, h := range []string{"X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto"} {
+				if v, ok := pr.In.Header[h]; ok {
+					pr.Out.Header[h] = v
+				}
+			}
 		},
+		// Don't add an Accept-Encoding the visitor never sent.
+		Transport:     &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext, MaxIdleConns: 100, IdleConnTimeout: 90 * time.Second, DisableCompression: true},
 		FlushInterval: -1,
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			if log != nil {
 				log.Warn("could not reach local service", "addr", addr, "err", err)
 			}
-			http.Error(w, "Tunnelcove: nothing is answering on "+addr+" on the computer running this tunnel", http.StatusBadGateway)
+			errpage.Write(w, r, http.StatusBadGateway, "Nothing is answering on "+addr,
+				errpage.Text("The tunnel is connected, but no app is listening on "+addr+" on the computer running it."),
+				"If that's your computer: start your app, or restart the tunnel with the port your app uses, e.g. "+errpage.Code("tunnelcove http 3000")+".")
 		},
 	}
 }

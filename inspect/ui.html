@@ -6,21 +6,21 @@
 <title>Tunnelcove Inspector</title>
 <style>
 :root {
-  --bg:#ffffff; --panel:#f7f7f8; --fg:#18181b; --muted:#71717a; --line:#e4e4e7; --sel:#f0f5ff;
-  --accent:#0e7490; --accent-soft:#e0f2f7; --ok:#15803d; --ok-bg:#dcfce7; --redir:#1d4ed8; --redir-bg:#dbeafe;
-  --warn:#a16207; --warn-bg:#fef3c7; --err:#b91c1c; --err-bg:#fee2e2; --code:#f4f4f5;
+  --bg:#fffbf8; --panel:#fff4ee; --fg:#0d1b2a; --muted:#4b5a6b; --line:#ebe3dc; --sel:#fff0ea;
+  --accent:#c93a20; --accent-soft:#ffe6dc; --ok:#15803d; --ok-bg:#dcfce7; --redir:#1d4ed8; --redir-bg:#dbeafe;
+  --warn:#a16207; --warn-bg:#fef3c7; --err:#b91c1c; --err-bg:#fee2e2; --code:#f6efe9;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg:#0f0f11; --panel:#17171a; --fg:#ececef; --muted:#a1a1aa; --line:#27272a; --sel:#132235;
-    --accent:#22d3ee; --accent-soft:#0e2a33; --ok:#4ade80; --ok-bg:#12301e; --redir:#93c5fd; --redir-bg:#172554;
-    --warn:#facc15; --warn-bg:#3a2e07; --err:#f87171; --err-bg:#3b1212; --code:#1c1c20;
+    --bg:#0a1520; --panel:#0f1e2e; --fg:#eef2f6; --muted:#9eafc1; --line:#1d2e41; --sel:#1a2433;
+    --accent:#ff8a6e; --accent-soft:#2a1d1c; --ok:#4ade80; --ok-bg:#12301e; --redir:#93c5fd; --redir-bg:#172554;
+    --warn:#facc15; --warn-bg:#3a2e07; --err:#f87171; --err-bg:#3b1212; --code:#0c1a28;
   }
 }
 :root[data-theme="dark"] {
-  --bg:#0f0f11; --panel:#17171a; --fg:#ececef; --muted:#a1a1aa; --line:#27272a; --sel:#132235;
-  --accent:#22d3ee; --accent-soft:#0e2a33; --ok:#4ade80; --ok-bg:#12301e; --redir:#93c5fd; --redir-bg:#172554;
-  --warn:#facc15; --warn-bg:#3a2e07; --err:#f87171; --err-bg:#3b1212; --code:#1c1c20;
+  --bg:#0a1520; --panel:#0f1e2e; --fg:#eef2f6; --muted:#9eafc1; --line:#1d2e41; --sel:#1a2433;
+  --accent:#ff8a6e; --accent-soft:#2a1d1c; --ok:#4ade80; --ok-bg:#12301e; --redir:#93c5fd; --redir-bg:#172554;
+  --warn:#facc15; --warn-bg:#3a2e07; --err:#f87171; --err-bg:#3b1212; --code:#0c1a28;
 }
 * { box-sizing:border-box }
 html, body { margin:0; height:100% }
@@ -84,7 +84,7 @@ pre { margin:0; padding:14px; background:var(--code); font:13px/1.5 ui-monospace
 <body>
 <header>
   <div class="brand">
-    <svg viewBox="0 0 24 24" style="width:28px;height:28px;color:var(--accent)"><path d="M3 20a9 9 0 0 1 18 0"/><path d="M7 20a5 5 0 0 1 10 0"/><path d="M11 20a1 1 0 0 1 2 0"/></svg>
+    <svg viewBox="0 0 48 48" style="width:28px;height:28px;fill:none;stroke:none" aria-hidden="true"><rect width="48" height="48" rx="11" fill="#ff5a3c"/><path d="M12 39V24.5a12 12 0 0 1 24 0V39" fill="none" stroke="#0d1b2a" stroke-width="5" stroke-linecap="round"/><path d="M18 33c2-2.3 4-2.3 6 0s4 2.3 6 0" fill="none" stroke="#fff7f2" stroke-width="3.6" stroke-linecap="round"/></svg>
     <div>Tunnelcove<small>Inspector</small></div>
   </div>
   <div class="urlbar">
