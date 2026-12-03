@@ -17,7 +17,7 @@ fail() { printf 'tunnelcove install: %s\n' "$*" >&2; exit 1; }
 case "$(uname -s)" in
   Linux) os=linux ;;
   Darwin) os=darwin ;;
-  *) fail "unsupported OS $(uname -s). On Windows, download the .zip from https://github.com/$repo/releases" ;;
+  *) fail "unsupported OS $(uname -s). On Windows, run this in PowerShell: irm https://tunnelcove.com/install | iex" ;;
 esac
 case "$(uname -m)" in
   x86_64 | amd64) arch=amd64 ;;
