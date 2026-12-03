@@ -30,11 +30,13 @@ The script downloads the right binary from [GitHub Releases](https://github.com/
 go install github.com/KumaVolt/tunnelcove/cmd/tunnelcove@latest
 ```
 
-Then save your token from [tunnelcove.com](https://tunnelcove.com) once:
+Then sign in once. This opens your browser, where you approve a short code:
 
 ```sh
-tunnelcove login <token>
+tunnelcove login
 ```
+
+On a server or in CI, create a token at [tunnelcove.com](https://tunnelcove.com/account/tokens) and run `tunnelcove login <token>`, or set `TUNNELCOVE_TOKEN`.
 
 ## Share a local app
 

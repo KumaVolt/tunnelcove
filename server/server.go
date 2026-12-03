@@ -26,6 +26,7 @@ import (
 
 	"github.com/hashicorp/yamux"
 
+	"github.com/KumaVolt/tunnelcove/errpage"
 	"github.com/KumaVolt/tunnelcove/proto"
 )
 
@@ -37,6 +38,9 @@ type Grant struct {
 	Owner string
 	// Labels carry extra data for the embedding service (e.g. the plan).
 	Labels map[string]string
+	// Notice and ExpiresIn are passed to the client in the Welcome.
+	Notice    string
+	ExpiresIn time.Duration
 }
 
 // Authorizer authenticates a client handshake and picks its hostname.
@@ -82,6 +86,13 @@ type Config struct {
 	// OnOpen and OnClose, when set, are called (in their own goroutine) when a
 	// tunnel starts serving and when it closes. Optional.
 	OnOpen, OnClose func(TunnelInfo)
+	// TrustProxyHeaders keeps X-Forwarded-Proto and X-Forwarded-Host from
+	// the incoming request. Set it only behind your own reverse proxy (Caddy,
+	// nginx) that sets them; otherwise visitors could fake them.
+	TrustProxyHeaders bool
+	// NotFound, when set, answers requests for hostnames with no tunnel.
+	// The default is a short Tunnelcove page. Optional.
+	NotFound http.Handler
 }
 
 // TunnelInfo describes an active tunnel.
@@ -97,8 +108,10 @@ type TunnelInfo struct {
 
 type tunnel struct {
 	TunnelInfo
-	sess  *yamux.Session
-	proxy http.Handler
+	notice    string
+	expiresIn time.Duration
+	sess      *yamux.Session
+	proxy     http.Handler
 }
 
 // Server is an http.Handler serving the control endpoint and tunnel traffic.
@@ -146,7 +159,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.cfg.Fallback.ServeHTTP(w, r)
 		return
 	}
-	http.Error(w, fmt.Sprintf("Tunnelcove: no tunnel is running for %s", host), http.StatusNotFound)
+	if s.cfg.NotFound != nil {
+		s.cfg.NotFound.ServeHTTP(w, r)
+		return
+	}
+	errpage.Write(w, r, http.StatusNotFound, "No tunnel is running here",
+		errpage.Text("Nothing is connected to "+host+" right now."),
+		"If this is your URL: start the tunnel again with "+errpage.Code("tunnelcove http")+". Random URLs change every time a tunnel connects.")
 }
 
 // Count returns the number of active tunnels.
@@ -259,7 +278,7 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		_ = proto.Write(c, proto.Welcome{OK: false, Error: err.Error()})
 		return
 	}
-	if err := proto.Write(c, proto.Welcome{OK: true, ID: t.ID, URL: t.URL, Host: t.Host}); err != nil {
+	if err := proto.Write(c, proto.Welcome{OK: true, ID: t.ID, URL: t.URL, Host: t.Host, Notice: t.notice, ExpiresIn: int(t.expiresIn.Seconds())}); err != nil {
 		s.release(t)
 		return
 	}
@@ -273,7 +292,7 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	t.sess, t.proxy = sess, newProxy(sess)
+	t.sess, t.proxy = sess, newProxy(sess, s.cfg.TrustProxyHeaders)
 	s.mu.Unlock()
 	s.log.Info("tunnel opened", "host", t.Host, "owner", t.Owner, "remote", remote)
 	if s.cfg.OnOpen != nil {
@@ -305,7 +324,7 @@ func (s *Server) claim(ctx context.Context, h proto.Hello, remote string) (*tunn
 	if _, taken := s.tunnels[host]; taken {
 		return nil, fmt.Errorf("%s is already in use by another tunnel", host)
 	}
-	t := &tunnel{TunnelInfo: TunnelInfo{ID: newID(), Host: host, URL: s.PublicURL(host), Owner: g.Owner, Labels: g.Labels, Remote: remote, StartedAt: time.Now().UTC()}}
+	t := &tunnel{TunnelInfo: TunnelInfo{ID: newID(), Host: host, URL: s.PublicURL(host), Owner: g.Owner, Labels: g.Labels, Remote: remote, StartedAt: time.Now().UTC()}, notice: g.Notice, expiresIn: g.ExpiresIn}
 	s.tunnels[host] = t
 	return t, nil
 }
@@ -318,13 +337,14 @@ func (s *Server) release(t *tunnel) {
 	}
 }
 
-func newProxy(sess *yamux.Session) *httputil.ReverseProxy {
+func newProxy(sess *yamux.Session, trust bool) *httputil.ReverseProxy {
 	tr := &http.Transport{
 		DialContext:           func(context.Context, string, string) (net.Conn, error) { return sess.Open() },
 		MaxIdleConns:          100,
 		MaxIdleConnsPerHost:   100,
 		IdleConnTimeout:       90 * time.Second,
 		ResponseHeaderTimeout: 5 * time.Minute,
+		DisableCompression:    true, // never add an Accept-Encoding the visitor didn't send
 	}
 	return &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -332,11 +352,19 @@ func newProxy(sess *yamux.Session) *httputil.ReverseProxy {
 			pr.Out.URL.Host = pr.In.Host
 			pr.Out.Host = pr.In.Host
 			pr.SetXForwarded()
+			if trust {
+				for _, h := range []string{"X-Forwarded-Proto", "X-Forwarded-Host"} {
+					if v := pr.In.Header.Get(h); v != "" {
+						pr.Out.Header.Set(h, v)
+					}
+				}
+			}
 		},
 		Transport:     tr,
 		FlushInterval: -1,
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			http.Error(w, "Tunnelcove: could not reach the tunnel client", http.StatusBadGateway)
+			errpage.Write(w, r, http.StatusBadGateway, "The tunnel isn't answering",
+				errpage.Text("The computer running this tunnel didn't respond. It may be reconnecting; try again in a few seconds."))
 		},
 	}
 }

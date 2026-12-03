@@ -31,13 +31,33 @@ const defaultServer = "https://tunnelcove.dev"
 const usage = `tunnelcove - expose local servers to the internet
 
 Usage:
-  tunnelcove login <token>                   save your auth token on this computer
+  tunnelcove login                           sign in with your browser
+  tunnelcove login <token>                   save an auth token (servers, CI)
   tunnelcove logout                          remove the saved token
   tunnelcove http <port|host:port> [flags]   start an HTTP tunnel
   tunnelcove server --domain <host> [flags]  self-host: serve one tunnel on your own domain
   tunnelcove version
 
 Run "tunnelcove <command> -h" for flags.
+`
+
+const httpUsage = `Usage: tunnelcove http <port|host:port> [flags]
+
+Start an HTTP tunnel to a local port. Flags can go before or after the port.
+
+Examples:
+  tunnelcove http 3000                              random HTTPS URL
+  tunnelcove http 3000 --subdomain acme             a reserved name (Pro): https://acme.tunnelcove.dev
+  tunnelcove http 3000 --hostname dev.example.com   a verified custom domain (Pro)
+  tunnelcove http 192.168.1.20:8080                 a service on another machine in your network
+
+Flags:
+  --subdomain <name>    use one of your reserved names
+  --hostname <host>     use one of your verified custom domains
+  --inspect <addr|off>  request inspector address (default 127.0.0.1:4040, env TUNNELCOVE_INSPECT)
+  --token <token>       auth token (default: the one saved by "tunnelcove login", env TUNNELCOVE_TOKEN)
+  --server <url>        edge server (default https://tunnelcove.dev, env TUNNELCOVE_SERVER)
+  --insecure            skip TLS verification of the edge server (self-signed setups)
 `
 
 func main() {
@@ -82,12 +102,13 @@ func env(key, def string) string {
 
 func runHTTP(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("http", flag.ExitOnError)
-	srv := fs.String("server", env("TUNNELCOVE_SERVER", defaultServer), "edge server URL (env TUNNELCOVE_SERVER)")
-	token := fs.String("token", env("TUNNELCOVE_TOKEN", savedToken()), "auth token (env TUNNELCOVE_TOKEN, or saved with tunnelcove login)")
-	sub := fs.String("subdomain", "", "reserved subdomain to use (hosted service)")
-	hostname := fs.String("hostname", "", "verified custom domain to use (hosted service)")
-	inspectAddr := fs.String("inspect", env("TUNNELCOVE_INSPECT", "127.0.0.1:4040"), `address for the request inspector, or "off"`)
-	insecure := fs.Bool("insecure", false, "skip TLS verification of the edge server")
+	srv := fs.String("server", env("TUNNELCOVE_SERVER", defaultServer), "")
+	token := fs.String("token", env("TUNNELCOVE_TOKEN", savedToken()), "")
+	sub := fs.String("subdomain", "", "")
+	hostname := fs.String("hostname", "", "")
+	inspectAddr := fs.String("inspect", env("TUNNELCOVE_INSPECT", "127.0.0.1:4040"), "")
+	insecure := fs.Bool("insecure", false, "")
+	fs.Usage = func() { fmt.Fprint(os.Stderr, httpUsage) }
 	// Allow "tunnelcove http 3000 --subdomain x" as well as flags first.
 	var target string
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -103,7 +124,27 @@ func runHTTP(ctx context.Context, args []string) error {
 	if !strings.Contains(target, ":") {
 		target = "localhost:" + target
 	}
-	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	if *token == "" && *srv == defaultServer {
+		if !interactive() {
+			return errors.New("not signed in: run tunnelcove login (or set TUNNELCOVE_TOKEN)")
+		}
+		fmt.Print("You're not signed in to Tunnelcove. Sign in with your browser now? [Y/n] ")
+		var ans string
+		_, _ = fmt.Scanln(&ans)
+		if a := strings.ToLower(strings.TrimSpace(ans)); a != "" && a != "y" && a != "yes" {
+			return errors.New("not signed in: run tunnelcove login")
+		}
+		if err := browserLogin(*srv); err != nil {
+			return err
+		}
+		*token = savedToken()
+	}
+	log := slog.New(&tidyHandler{w: os.Stderr})
+	if c, err := net.DialTimeout("tcp", target, 2*time.Second); err != nil {
+		fmt.Fprintf(os.Stderr, "  ! Nothing is listening on %s yet. Visitors will see an error page until your app starts.\n", target)
+	} else {
+		c.Close()
+	}
 
 	rec := inspect.NewRecorder(target, 500)
 	rec.OnEntry = func(e *inspect.Entry) {
@@ -124,13 +165,21 @@ func runHTTP(ctx context.Context, args []string) error {
 	return client.Run(ctx, client.Options{
 		Server: *srv, Token: *token, Subdomain: *sub, Hostname: *hostname, LocalAddr: target,
 		InsecureSkipVerify: *insecure, Recorder: rec, Logger: log,
+		OnTunnel: func(t *client.Tunnel) {
+			if t.ExpiresIn > 0 {
+				fmt.Printf("  Session      ends at %s (in %s), then reconnects with a new URL\n", time.Now().Add(t.ExpiresIn).Local().Format("15:04"), t.ExpiresIn.Round(time.Minute))
+			}
+			if t.Notice != "" {
+				fmt.Printf("  Note         %s\n", t.Notice)
+			}
+			fmt.Println()
+		},
 	}, func(url string) {
 		rec.SetPublicURL(url)
 		fmt.Printf("\nTunnelcove\n\n  Forwarding   %s  ->  http://%s\n", url, target)
 		if inspectorURL != "" {
 			fmt.Printf("  Inspector    %s\n", inspectorURL)
 		}
-		fmt.Println()
 	})
 }
 
@@ -174,7 +223,7 @@ func runServer(ctx context.Context, args []string) error {
 	switch *tlsMode {
 	case "off":
 		scheme := env("TUNNELCOVE_PUBLIC_SCHEME", "https")
-		h := server.New(server.Config{ControlHost: *domain, Authorizer: auth, PublicScheme: scheme, PublicPort: os.Getenv("TUNNELCOVE_PUBLIC_PORT"), Logger: log})
+		h := server.New(server.Config{ControlHost: *domain, Authorizer: auth, PublicScheme: scheme, PublicPort: os.Getenv("TUNNELCOVE_PUBLIC_PORT"), Logger: log, TrustProxyHeaders: true})
 		hs := &http.Server{Addr: *listen, Handler: h, ReadHeaderTimeout: 15 * time.Second}
 		log.Info("tunnelcove server listening (plain HTTP, put a TLS proxy in front)", "addr", *listen, "domain", *domain)
 		return serve(ctx, hs, hs.ListenAndServe)

@@ -20,6 +20,7 @@ import (
 
 	"github.com/hashicorp/yamux"
 
+	"github.com/KumaVolt/tunnelcove/errpage"
 	"github.com/KumaVolt/tunnelcove/inspect"
 	"github.com/KumaVolt/tunnelcove/proto"
 )
@@ -41,6 +42,9 @@ type Options struct {
 	LocalAddr string
 	// InsecureSkipVerify disables TLS verification (self-hosting with self-signed certs).
 	InsecureSkipVerify bool
+	// OnTunnel, if set, is called with every new tunnel after onConnect,
+	// e.g. to show its Notice and ExpiresIn.
+	OnTunnel func(*Tunnel)
 	// Recorder, if set, records every request for the inspector.
 	Recorder *inspect.Recorder
 	Logger   *slog.Logger
@@ -53,10 +57,14 @@ func (e *ErrRejected) Error() string { return "server rejected tunnel: " + e.Rea
 
 // Tunnel is an established tunnel.
 type Tunnel struct {
-	URL  string
-	sess *yamux.Session
-	opts Options
-	log  *slog.Logger
+	URL string
+	// Notice is a message from the server for the user (may be empty).
+	Notice string
+	// ExpiresIn is how long the server keeps the tunnel open (0 = no limit).
+	ExpiresIn time.Duration
+	sess      *yamux.Session
+	opts      Options
+	log       *slog.Logger
 }
 
 // Connect opens a tunnel. Call Serve to start forwarding.
@@ -126,7 +134,7 @@ func Connect(ctx context.Context, o Options) (*Tunnel, error) {
 		conn.Close()
 		return nil, err
 	}
-	return &Tunnel{URL: w.URL, sess: sess, opts: o, log: log}, nil
+	return &Tunnel{URL: w.URL, Notice: w.Notice, ExpiresIn: time.Duration(w.ExpiresIn) * time.Second, sess: sess, opts: o, log: log}, nil
 }
 
 // Serve proxies tunneled HTTP requests to the local address until the tunnel
@@ -169,13 +177,25 @@ func LocalProxy(addr string, log *slog.Logger) http.Handler {
 			pr.Out.URL.Scheme = "http"
 			pr.Out.URL.Host = addr
 			pr.Out.Host = pr.In.Host
+			// The edge server set X-Forwarded-For/Host/Proto for the original
+			// visitor. Rewrite drops them from Out, so pass them on: apps need
+			// them to build https URLs (OAuth redirects, secure cookies).
+			for _, h := range []string{"X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto"} {
+				if v, ok := pr.In.Header[h]; ok {
+					pr.Out.Header[h] = v
+				}
+			}
 		},
+		// Don't add an Accept-Encoding the visitor never sent.
+		Transport:     &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext, MaxIdleConns: 100, IdleConnTimeout: 90 * time.Second, DisableCompression: true},
 		FlushInterval: -1,
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			if log != nil {
 				log.Warn("could not reach local service", "addr", addr, "err", err)
 			}
-			http.Error(w, "Tunnelcove: nothing is answering on "+addr+" on the computer running this tunnel", http.StatusBadGateway)
+			errpage.Write(w, r, http.StatusBadGateway, "Nothing is answering on "+addr,
+				errpage.Text("The tunnel is connected, but no app is listening on "+addr+" on the computer running it."),
+				"If that's your computer: start your app, or restart the tunnel with the port your app uses, e.g. "+errpage.Code("tunnelcove http 3000")+".")
 		},
 	}
 }
@@ -208,6 +228,9 @@ func Run(ctx context.Context, o Options, onConnect func(url string)) error {
 		backoff = time.Second
 		if onConnect != nil {
 			onConnect(t.URL)
+		}
+		if o.OnTunnel != nil {
+			o.OnTunnel(t)
 		}
 		err = t.Serve(ctx)
 		if ctx.Err() != nil {
