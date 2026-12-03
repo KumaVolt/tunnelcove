@@ -32,6 +32,11 @@ type Welcome struct {
 	ID    string `json:"id,omitempty"`
 	URL   string `json:"url,omitempty"`
 	Host  string `json:"host,omitempty"`
+	// Notice is a line the client shows the user, e.g. a plan limit.
+	Notice string `json:"notice,omitempty"`
+	// ExpiresIn is how long the server keeps this tunnel open, in seconds
+	// (0 = no limit). The client reconnects after it.
+	ExpiresIn int `json:"expires_in,omitempty"`
 }
 
 // Write encodes v as a single JSON line.

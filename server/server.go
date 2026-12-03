@@ -37,6 +37,9 @@ type Grant struct {
 	Owner string
 	// Labels carry extra data for the embedding service (e.g. the plan).
 	Labels map[string]string
+	// Notice and ExpiresIn are passed to the client in the Welcome.
+	Notice    string
+	ExpiresIn time.Duration
 }
 
 // Authorizer authenticates a client handshake and picks its hostname.
@@ -97,8 +100,10 @@ type TunnelInfo struct {
 
 type tunnel struct {
 	TunnelInfo
-	sess  *yamux.Session
-	proxy http.Handler
+	notice    string
+	expiresIn time.Duration
+	sess      *yamux.Session
+	proxy     http.Handler
 }
 
 // Server is an http.Handler serving the control endpoint and tunnel traffic.
@@ -259,7 +264,7 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		_ = proto.Write(c, proto.Welcome{OK: false, Error: err.Error()})
 		return
 	}
-	if err := proto.Write(c, proto.Welcome{OK: true, ID: t.ID, URL: t.URL, Host: t.Host}); err != nil {
+	if err := proto.Write(c, proto.Welcome{OK: true, ID: t.ID, URL: t.URL, Host: t.Host, Notice: t.notice, ExpiresIn: int(t.expiresIn.Seconds())}); err != nil {
 		s.release(t)
 		return
 	}
@@ -305,7 +310,7 @@ func (s *Server) claim(ctx context.Context, h proto.Hello, remote string) (*tunn
 	if _, taken := s.tunnels[host]; taken {
 		return nil, fmt.Errorf("%s is already in use by another tunnel", host)
 	}
-	t := &tunnel{TunnelInfo: TunnelInfo{ID: newID(), Host: host, URL: s.PublicURL(host), Owner: g.Owner, Labels: g.Labels, Remote: remote, StartedAt: time.Now().UTC()}}
+	t := &tunnel{TunnelInfo: TunnelInfo{ID: newID(), Host: host, URL: s.PublicURL(host), Owner: g.Owner, Labels: g.Labels, Remote: remote, StartedAt: time.Now().UTC()}, notice: g.Notice, expiresIn: g.ExpiresIn}
 	s.tunnels[host] = t
 	return t, nil
 }

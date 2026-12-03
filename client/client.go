@@ -41,6 +41,9 @@ type Options struct {
 	LocalAddr string
 	// InsecureSkipVerify disables TLS verification (self-hosting with self-signed certs).
 	InsecureSkipVerify bool
+	// OnTunnel, if set, is called with every new tunnel after onConnect,
+	// e.g. to show its Notice and ExpiresIn.
+	OnTunnel func(*Tunnel)
 	// Recorder, if set, records every request for the inspector.
 	Recorder *inspect.Recorder
 	Logger   *slog.Logger
@@ -53,10 +56,14 @@ func (e *ErrRejected) Error() string { return "server rejected tunnel: " + e.Rea
 
 // Tunnel is an established tunnel.
 type Tunnel struct {
-	URL  string
-	sess *yamux.Session
-	opts Options
-	log  *slog.Logger
+	URL string
+	// Notice is a message from the server for the user (may be empty).
+	Notice string
+	// ExpiresIn is how long the server keeps the tunnel open (0 = no limit).
+	ExpiresIn time.Duration
+	sess      *yamux.Session
+	opts      Options
+	log       *slog.Logger
 }
 
 // Connect opens a tunnel. Call Serve to start forwarding.
@@ -126,7 +133,7 @@ func Connect(ctx context.Context, o Options) (*Tunnel, error) {
 		conn.Close()
 		return nil, err
 	}
-	return &Tunnel{URL: w.URL, sess: sess, opts: o, log: log}, nil
+	return &Tunnel{URL: w.URL, Notice: w.Notice, ExpiresIn: time.Duration(w.ExpiresIn) * time.Second, sess: sess, opts: o, log: log}, nil
 }
 
 // Serve proxies tunneled HTTP requests to the local address until the tunnel
@@ -208,6 +215,9 @@ func Run(ctx context.Context, o Options, onConnect func(url string)) error {
 		backoff = time.Second
 		if onConnect != nil {
 			onConnect(t.URL)
+		}
+		if o.OnTunnel != nil {
+			o.OnTunnel(t)
 		}
 		err = t.Serve(ctx)
 		if ctx.Err() != nil {

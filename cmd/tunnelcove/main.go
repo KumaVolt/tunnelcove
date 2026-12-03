@@ -124,13 +124,21 @@ func runHTTP(ctx context.Context, args []string) error {
 	return client.Run(ctx, client.Options{
 		Server: *srv, Token: *token, Subdomain: *sub, Hostname: *hostname, LocalAddr: target,
 		InsecureSkipVerify: *insecure, Recorder: rec, Logger: log,
+		OnTunnel: func(t *client.Tunnel) {
+			if t.ExpiresIn > 0 {
+				fmt.Printf("  Session      ends at %s (in %s), then reconnects with a new URL\n", time.Now().Add(t.ExpiresIn).Local().Format("15:04"), t.ExpiresIn.Round(time.Minute))
+			}
+			if t.Notice != "" {
+				fmt.Printf("  Note         %s\n", t.Notice)
+			}
+			fmt.Println()
+		},
 	}, func(url string) {
 		rec.SetPublicURL(url)
 		fmt.Printf("\nTunnelcove\n\n  Forwarding   %s  ->  http://%s\n", url, target)
 		if inspectorURL != "" {
 			fmt.Printf("  Inspector    %s\n", inspectorURL)
 		}
-		fmt.Println()
 	})
 }
 
