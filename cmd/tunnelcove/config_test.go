@@ -45,3 +45,29 @@ func TestLoginLogout(t *testing.T) {
 		t.Fatal("login without a token should fail")
 	}
 }
+
+func TestBrowserLogin(t *testing.T) {
+	t.Setenv("TUNNELCOVE_CONFIG", filepath.Join(t.TempDir(), "config.json"))
+	t.Setenv("TUNNELCOVE_NO_BROWSER", "1")
+	polls := 0
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/cli/login":
+			w.WriteHeader(201)
+			w.Write([]byte(`{"device_code":"dc_x","user_code":"ABCD-EFGH","verification_url":"https://example.test/account/cli?code=ABCD-EFGH","interval":1,"expires_in":30}`))
+		case "/v1/cli/login/poll":
+			if polls++; polls < 2 {
+				w.WriteHeader(428)
+				return
+			}
+			w.Write([]byte(`{"token":"tc_new","user":{"email":"a@example.com","plan":"free"}}`))
+		}
+	}))
+	defer api.Close()
+	if err := browserLogin(api.URL); err != nil {
+		t.Fatal(err)
+	}
+	if savedToken() != "tc_new" {
+		t.Fatalf("token = %q", savedToken())
+	}
+}

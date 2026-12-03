@@ -78,6 +78,6 @@ case ":$PATH:" in
     fi ;;
 esac
 say ""
-say "Next: copy your token from https://tunnelcove.com/account and run"
-say "  tunnelcove login <token>"
+say "Next: sign in (opens your browser) and share an app on port 3000:"
+say "  tunnelcove login"
 say "  tunnelcove http 3000"

@@ -31,7 +31,8 @@ const defaultServer = "https://tunnelcove.dev"
 const usage = `tunnelcove - expose local servers to the internet
 
 Usage:
-  tunnelcove login <token>                   save your auth token on this computer
+  tunnelcove login                           sign in with your browser
+  tunnelcove login <token>                   save an auth token (servers, CI)
   tunnelcove logout                          remove the saved token
   tunnelcove http <port|host:port> [flags]   start an HTTP tunnel
   tunnelcove server --domain <host> [flags]  self-host: serve one tunnel on your own domain
@@ -122,6 +123,21 @@ func runHTTP(ctx context.Context, args []string) error {
 	}
 	if !strings.Contains(target, ":") {
 		target = "localhost:" + target
+	}
+	if *token == "" && *srv == defaultServer {
+		if !interactive() {
+			return errors.New("not signed in: run tunnelcove login (or set TUNNELCOVE_TOKEN)")
+		}
+		fmt.Print("You're not signed in to Tunnelcove. Sign in with your browser now? [Y/n] ")
+		var ans string
+		_, _ = fmt.Scanln(&ans)
+		if a := strings.ToLower(strings.TrimSpace(ans)); a != "" && a != "y" && a != "yes" {
+			return errors.New("not signed in: run tunnelcove login")
+		}
+		if err := browserLogin(*srv); err != nil {
+			return err
+		}
+		*token = savedToken()
 	}
 	log := slog.New(&tidyHandler{w: os.Stderr})
 	if c, err := net.DialTimeout("tcp", target, 2*time.Second); err != nil {

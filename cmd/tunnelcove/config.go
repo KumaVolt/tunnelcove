@@ -63,11 +63,14 @@ func saveConfig(c config) (string, error) {
 func savedToken() string { return loadConfig().Token }
 
 func runLogin(args []string) error {
+	srv := env("TUNNELCOVE_SERVER", defaultServer)
+	if len(args) == 0 {
+		return browserLogin(srv)
+	}
 	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
-		return errors.New("usage: tunnelcove login <token>  (copy your token from https://tunnelcove.com/account)")
+		return errors.New("usage: tunnelcove login            sign in with your browser\n       tunnelcove login <token>    save a token (servers, CI)")
 	}
 	token := strings.TrimSpace(args[0])
-	srv := env("TUNNELCOVE_SERVER", defaultServer)
 	acct, err := whoami(srv, token)
 	if errors.Is(err, errBadToken) {
 		return errors.New("that token isn't valid: it may have been deleted, or its account closed. Create a new one at https://tunnelcove.com/account/tokens")
