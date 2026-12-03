@@ -140,7 +140,11 @@ func Connect(ctx context.Context, o Options) (*Tunnel, error) {
 // Serve proxies tunneled HTTP requests to the local address until the tunnel
 // closes or ctx is done.
 func (t *Tunnel) Serve(ctx context.Context) error {
-	srv := &http.Server{Handler: t.Handler(), ReadHeaderTimeout: time.Minute, ErrorLog: stdlog.New(io.Discard, "", 0)}
+	proxy := LocalProxy(t.opts.LocalAddr, t.log)
+	// Each tunnel gets its own connections to the local app; close them
+	// when it ends instead of leaving them idle after every reconnect.
+	defer proxy.Transport.(*http.Transport).CloseIdleConnections()
+	srv := &http.Server{Handler: t.wrap(proxy), ReadHeaderTimeout: time.Minute, ErrorLog: stdlog.New(io.Discard, "", 0)}
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -162,7 +166,10 @@ func (t *Tunnel) Close() error { return t.sess.Close() }
 // Handler is the handler serving tunneled requests: a reverse proxy to the
 // local address, wrapped by the recorder when one is configured.
 func (t *Tunnel) Handler() http.Handler {
-	h := LocalProxy(t.opts.LocalAddr, t.log)
+	return t.wrap(LocalProxy(t.opts.LocalAddr, t.log))
+}
+
+func (t *Tunnel) wrap(h http.Handler) http.Handler {
 	if t.opts.Recorder != nil {
 		return t.opts.Recorder.Middleware(h)
 	}
@@ -171,7 +178,7 @@ func (t *Tunnel) Handler() http.Handler {
 
 // LocalProxy forwards requests (including WebSocket upgrades) to addr,
 // keeping the public Host header.
-func LocalProxy(addr string, log *slog.Logger) http.Handler {
+func LocalProxy(addr string, log *slog.Logger) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Scheme = "http"

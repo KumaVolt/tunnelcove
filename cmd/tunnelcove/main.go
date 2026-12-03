@@ -159,10 +159,14 @@ func runHTTP(ctx context.Context, args []string) error {
 		fmt.Println(st.requestLine(e.StartedAt.Local().Format("15:04:05"), e.Method, e.Status, e.DurationMS, e.Path))
 	}
 	inspectorURL := ""
-	if *inspectAddr != "off" {
+	if *inspectAddr == "off" {
+		// Nobody can look at bodies without the inspector: don't keep them.
+		rec.BodyBudget = 0
+	} else {
 		ln, err := listenNear(*inspectAddr)
 		if err != nil {
 			log.Warn("inspector disabled", "err", err)
+			rec.BodyBudget = 0
 		} else {
 			inspectorURL = "http://" + ln.Addr().String()
 			hs := &http.Server{Handler: rec.Handler(client.LocalProxy(target, log)), ReadHeaderTimeout: 10 * time.Second}
