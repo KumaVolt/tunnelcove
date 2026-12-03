@@ -1,9 +1,9 @@
 #!/bin/sh
 # Install the Tunnelcove CLI.
-#   curl -fsSL https://tunnelcove.com/install.sh | sh
+#   curl -fsSL https://tunnelcove.com/install | sh
 # Options (environment variables):
 #   TUNNELCOVE_VERSION      release tag to install, e.g. v0.1.0 (default: latest)
-#   TUNNELCOVE_DOWNLOAD_BASE  download from this URL instead of GitHub (mirrors, testing)
+#   TUNNELCOVE_DOWNLOAD_BASE  download from <this URL>/<version>/ instead of tunnelcove.com/download (mirrors, testing)
 #   TUNNELCOVE_INSTALL_DIR  where to put the binary (default: /usr/local/bin if
 #                           writable, else ~/.local/bin)
 set -eu
@@ -25,12 +25,8 @@ case "$(uname -m)" in
   *) fail "unsupported CPU $(uname -m)" ;;
 esac
 
-if [ "$version" = latest ]; then
-  base="https://github.com/$repo/releases/latest/download"
-else
-  base="https://github.com/$repo/releases/download/$version"
-fi
-base="${TUNNELCOVE_DOWNLOAD_BASE:-$base}"
+# tunnelcove.com/download/<version>/<file> redirects to the GitHub release.
+base="${TUNNELCOVE_DOWNLOAD_BASE:-https://tunnelcove.com/download}/$version"
 file="tunnelcove_${os}_${arch}.tar.gz"
 
 command -v curl >/dev/null 2>&1 || fail "curl is required"

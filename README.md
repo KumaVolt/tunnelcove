@@ -21,7 +21,7 @@ or run your own server on any VPS with one command.
 macOS and Linux:
 
 ```sh
-curl -fsSL https://tunnelcove.com/install.sh | sh
+curl -fsSL https://tunnelcove.com/install | sh
 ```
 
 The script downloads the right binary from [GitHub Releases](https://github.com/KumaVolt/tunnelcove/releases), checks its SHA-256 checksum and installs it to `/usr/local/bin` (or `~/.local/bin`). On Windows, download the `.zip` from the releases page. With Go installed you can also run:
