@@ -79,6 +79,9 @@ type Config struct {
 	Fallback http.Handler
 	// Logger defaults to slog.Default().
 	Logger *slog.Logger
+	// OnOpen and OnClose, when set, are called (in their own goroutine) when a
+	// tunnel starts serving and when it closes. Optional.
+	OnOpen, OnClose func(TunnelInfo)
 }
 
 // TunnelInfo describes an active tunnel.
@@ -273,10 +276,16 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	t.sess, t.proxy = sess, newProxy(sess)
 	s.mu.Unlock()
 	s.log.Info("tunnel opened", "host", t.Host, "owner", t.Owner, "remote", remote)
+	if s.cfg.OnOpen != nil {
+		go s.cfg.OnOpen(t.TunnelInfo)
+	}
 
 	<-sess.CloseChan()
 	s.release(t)
 	s.log.Info("tunnel closed", "host", t.Host)
+	if s.cfg.OnClose != nil {
+		go s.cfg.OnClose(t.TunnelInfo)
+	}
 }
 
 func (s *Server) claim(ctx context.Context, h proto.Hello, remote string) (*tunnel, error) {

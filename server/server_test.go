@@ -182,3 +182,31 @@ func TestWebSocketUpgrade(t *testing.T) {
 		t.Fatalf("echo failed: %q %v", buf, err)
 	}
 }
+
+func TestOpenCloseHooks(t *testing.T) {
+	opened, closed := make(chan server.TunnelInfo, 1), make(chan server.TunnelInfo, 1)
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	h := server.New(server.Config{ControlHost: host, Authorizer: server.SingleHost{Host: host}, PublicScheme: "http",
+		OnOpen: func(ti server.TunnelInfo) { opened <- ti }, OnClose: func(ti server.TunnelInfo) { closed <- ti }})
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { r.Host = host; h.ServeHTTP(w, r) })}
+	go srv.Serve(ln)
+	defer srv.Close()
+	tun := open(t, ln.Addr().String(), client.Options{LocalAddr: "127.0.0.1:1"})
+	select {
+	case ti := <-opened:
+		if ti.Host != host || ti.ID == "" {
+			t.Fatalf("opened: %+v", ti)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("OnOpen not called")
+	}
+	tun.Close()
+	select {
+	case ti := <-closed:
+		if ti.Host != host {
+			t.Fatalf("closed: %+v", ti)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("OnClose not called")
+	}
+}
