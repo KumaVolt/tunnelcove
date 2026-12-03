@@ -63,7 +63,19 @@ install -m 0755 "$tmp/tunnelcove" "$dir/tunnelcove"
 say "Installed $("$dir/tunnelcove" version) to $dir/tunnelcove"
 case ":$PATH:" in
   *":$dir:"*) ;;
-  *) say "Add $dir to your PATH, for example: echo 'export PATH=\"$dir:\$PATH\"' >> ~/.profile" ;;
+  *)
+    case "${SHELL##*/}" in
+      zsh) rc="~/.zshrc" ;;
+      bash) if [ "$(uname -s)" = Darwin ]; then rc="~/.bash_profile"; else rc="~/.bashrc"; fi ;;
+      fish) rc="" ;;
+      *) rc="~/.profile" ;;
+    esac
+    if [ -n "$rc" ]; then
+      say "Add $dir to your PATH: echo 'export PATH=\"$dir:\$PATH\"' >> $rc"
+      say "Then open a new terminal."
+    else
+      say "Add $dir to your PATH: fish_add_path $dir"
+    fi ;;
 esac
 say ""
 say "Next: copy your token from https://tunnelcove.com/account and run"
