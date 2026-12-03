@@ -34,7 +34,12 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 say "Downloading $file ..."
-curl -fsSL -o "$tmp/$file" "$base/$file" || fail "download failed: $base/$file"
+code="$(curl -sSL -o "$tmp/$file" -w '%{http_code}' "$base/$file")" || fail "download failed: $base/$file (check your internet connection)"
+case "$code" in
+  200) ;;
+  404) fail "no release of tunnelcove for $os/$arch is published yet (version: $version). See https://tunnelcove.com/docs#install, or try again later." ;;
+  *) fail "download failed with HTTP $code: $base/$file" ;;
+esac
 curl -fsSL -o "$tmp/checksums.txt" "$base/checksums.txt" || fail "could not download checksums.txt"
 
 want="$(grep " $file\$" "$tmp/checksums.txt" | cut -d' ' -f1)"
