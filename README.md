@@ -18,11 +18,23 @@ or run your own server on any VPS with one command.
 
 ## Install
 
+macOS and Linux:
+
+```sh
+curl -fsSL https://tunnelcove.com/install.sh | sh
+```
+
+The script downloads the right binary from [GitHub Releases](https://github.com/KumaVolt/tunnelcove/releases), checks its SHA-256 checksum and installs it to `/usr/local/bin` (or `~/.local/bin`). On Windows, download the `.zip` from the releases page. With Go installed you can also run:
+
 ```sh
 go install github.com/KumaVolt/tunnelcove/cmd/tunnelcove@latest
 ```
 
-Prebuilt binaries for macOS, Linux and Windows will follow with the first release.
+Then save your token from [tunnelcove.com](https://tunnelcove.com) once:
+
+```sh
+tunnelcove login <token>
+```
 
 ## Share a local app
 
