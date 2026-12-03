@@ -26,7 +26,7 @@ import (
 
 var version = "dev"
 
-const defaultServer = "https://sharedwith.tunnelcove.com"
+const defaultServer = "https://tunnelcove.dev"
 
 const usage = `tunnelcove - expose local servers to the internet
 
