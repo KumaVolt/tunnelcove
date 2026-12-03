@@ -65,7 +65,7 @@ While a tunnel runs, open `http://127.0.0.1:4040` to:
 - replay a request against your local app with one click, handy for webhooks
 - copy a request as a cURL command
 
-The inspector only listens on `127.0.0.1` and keeps the last 500 requests in memory.
+The inspector only listens on `127.0.0.1` and keeps the last 500 requests in memory. Bodies are kept up to 1 MB each and 32 MB in total; older requests keep their headers but lose their bodies first.
 
 ## Self-hosting: one tunnel on your own domain
 

@@ -110,7 +110,7 @@ pre { margin:0; padding:14px; background:var(--code); font:13px/1.5 ui-monospace
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const STATUS = {200:'OK',201:'Created',204:'No Content',301:'Moved Permanently',302:'Found',304:'Not Modified',400:'Bad Request',401:'Unauthorized',403:'Forbidden',404:'Not Found',405:'Method Not Allowed',422:'Unprocessable Entity',429:'Too Many Requests',500:'Internal Server Error',501:'Not Implemented',502:'Bad Gateway',503:'Service Unavailable',504:'Gateway Timeout'};
-let data = [], selected = null, tab = 'request', publicURL = '', closed = {};
+let data = [], selected = null, detail = null, tab = 'request', publicURL = '', closed = {}, etag = '';
 
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 1400); }
 async function copy(text, msg) { try { await navigator.clipboard.writeText(text); toast(msg || 'Copied'); } catch { toast('Copy failed'); } }
@@ -136,9 +136,21 @@ async function info() {
 }
 $('#copyurl').onclick = () => publicURL && copy(publicURL, 'URL copied');
 
+// The list holds summaries only and answers 304 while nothing changed.
 async function load() {
-  try { data = (await (await fetch('/api/requests')).json()).requests || []; } catch { return; }
+  try {
+    const r = await fetch('/api/requests', {cache: 'no-store', headers: etag ? {'If-None-Match': etag} : {}});
+    if (r.status === 304 || !r.ok) return;
+    etag = r.headers.get('ETag') || '';
+    data = (await r.json()).requests || [];
+  } catch { return; }
   renderList();
+}
+// Full headers and bodies for the selected request.
+async function select(id) {
+  selected = id; renderList();
+  try { const r = await fetch(`/api/requests/${id}`); detail = r.ok ? await r.json() : null; } catch { detail = null; }
+  if (selected === id) renderDetail();
 }
 function renderList() {
   const q = $('#search').value.trim().toLowerCase();
@@ -148,7 +160,7 @@ function renderList() {
   list.innerHTML = rows.map(e => `<div class="row ${e.id === selected ? 'sel' : ''}" data-id="${e.id}">
       ${badge(e.status)}<span class="url" title="${esc(e.method + ' ' + e.path)}">${esc(e.method)} ${esc(e.path)}${e.replay ? ' ↻' : ''}</span><span class="dur">${e.duration_ms}ms</span></div>`).join('')
     + `<div class="empty">No more requests to show</div>`;
-  list.querySelectorAll('.row').forEach(el => el.onclick = () => { selected = el.dataset.id; renderList(); renderDetail(); });
+  list.querySelectorAll('.row').forEach(el => el.onclick = () => select(el.dataset.id));
 }
 
 function curl(e) {
@@ -177,14 +189,14 @@ function kvTable(obj) {
   if (!rows.length) return '<div class="empty">None</div>';
   return `<table><thead><tr><th>Key</th><th>Value</th></tr></thead><tbody>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(Array.isArray(v) ? v.join(', ') : v)}</td></tr>`).join('')}</tbody></table>`;
 }
-function bodyCard(id, body, h, trunc) {
+function bodyCard(id, body, h, trunc, dropped) {
   const b = pretty(body, h);
-  return card(id, 'Body', b ? `<pre>${esc(b)}${trunc ? '\n… truncated (first 1 MB shown)' : ''}</pre>` : '<div class="empty">No body</div>',
+  return card(id, 'Body', b ? `<pre>${esc(b)}${trunc ? '\n… truncated (first 1 MB shown)' : ''}</pre>` : `<div class="empty">${dropped ? 'Body no longer kept: the inspector keeps the bodies of recent requests only' : 'No body'}</div>`,
     b ? `<button data-copy="${id}">Copy</button>` : '');
 }
 
 function renderDetail() {
-  const e = data.find(x => x.id === selected);
+  const e = detail && detail.id === selected ? detail : null;
   const d = $('#detail');
   if (!e) { d.innerHTML = '<div class="empty">Select a request to see its details.</div>'; return; }
   const when = new Date(e.started_at);
@@ -194,10 +206,10 @@ function renderDetail() {
   if (tab === 'request') {
     pane = (Object.keys(query).length ? card('query', 'Query parameters', kvTable(query)) : '')
       + card('reqh', 'Headers', kvTable(e.request_headers || {}))
-      + bodyCard('reqb', e.request_body, e.request_headers, e.request_body_truncated);
+      + bodyCard('reqb', e.request_body, e.request_headers, e.request_body_truncated, e.bodies_dropped);
   } else {
     pane = card('resh', 'Headers', kvTable(e.response_headers || {}))
-      + bodyCard('resb', e.response_body, e.response_headers, e.response_body_truncated);
+      + bodyCard('resb', e.response_body, e.response_headers, e.response_body_truncated, e.bodies_dropped);
   }
   d.innerHTML = `
     <div class="dhead">
@@ -221,16 +233,19 @@ function renderDetail() {
   $('#curl').onclick = () => copy(curl(e), 'cURL command copied');
   $('#replay').onclick = async () => {
     const r = await fetch(`/api/requests/${e.id}/replay`, {method: 'POST'});
-    if (r.ok) { const n = await r.json(); selected = n.id; await load(); renderDetail(); toast('Replayed'); } else toast('Replay failed');
+    if (r.ok) { const n = await r.json(); detail = n; selected = n.id; await load(); renderDetail(); toast('Replayed'); } else toast(r.status === 410 ? 'Body no longer kept, can\'t replay' : 'Replay failed');
   };
 }
 
 $('#search').oninput = renderList;
-$('#clear').onclick = async () => { await fetch('/api/requests', {method: 'DELETE'}); data = []; selected = null; renderList(); renderDetail(); };
+$('#clear').onclick = async () => { await fetch('/api/requests', {method: 'DELETE'}); data = []; selected = null; detail = null; etag = ''; renderList(); renderDetail(); };
 document.addEventListener('keydown', ev => {
   if (ev.key === '/' && document.activeElement !== $('#search')) { ev.preventDefault(); $('#search').focus(); }
 });
-info(); load(); setInterval(() => { load(); if (!publicURL) info(); }, 1000);
+info(); load();
+// Poll only while the tab is visible.
+setInterval(() => { if (document.hidden) return; load(); if (!publicURL) info(); }, 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 </script>
 </body>
 </html>
