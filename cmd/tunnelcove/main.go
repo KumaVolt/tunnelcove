@@ -31,6 +31,8 @@ const defaultServer = "https://tunnelcove.dev"
 const usage = `tunnelcove - expose local servers to the internet
 
 Usage:
+  tunnelcove login <token>                   save your auth token on this computer
+  tunnelcove logout                          remove the saved token
   tunnelcove http <port|host:port> [flags]   start an HTTP tunnel
   tunnelcove server --domain <host> [flags]  self-host: serve one tunnel on your own domain
   tunnelcove version
@@ -49,6 +51,10 @@ func main() {
 
 	var err error
 	switch os.Args[1] {
+	case "login":
+		err = runLogin(os.Args[2:])
+	case "logout":
+		err = runLogout()
 	case "http":
 		err = runHTTP(ctx, os.Args[2:])
 	case "server":
@@ -77,7 +83,7 @@ func env(key, def string) string {
 func runHTTP(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("http", flag.ExitOnError)
 	srv := fs.String("server", env("TUNNELCOVE_SERVER", defaultServer), "edge server URL (env TUNNELCOVE_SERVER)")
-	token := fs.String("token", os.Getenv("TUNNELCOVE_TOKEN"), "auth token (env TUNNELCOVE_TOKEN)")
+	token := fs.String("token", env("TUNNELCOVE_TOKEN", savedToken()), "auth token (env TUNNELCOVE_TOKEN, or saved with tunnelcove login)")
 	sub := fs.String("subdomain", "", "reserved subdomain to use (hosted service)")
 	hostname := fs.String("hostname", "", "verified custom domain to use (hosted service)")
 	inspectAddr := fs.String("inspect", env("TUNNELCOVE_INSPECT", "127.0.0.1:4040"), `address for the request inspector, or "off"`)
