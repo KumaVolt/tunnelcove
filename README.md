@@ -7,7 +7,7 @@ tunnelcove http 3000
 
 Tunnelcove
 
-  Forwarding   https://swift-fox-0421.sharedwith.tunnelcove.com  ->  http://localhost:3000
+  Forwarding   https://swift-fox-0421.tunnelcove.dev  ->  http://localhost:3000
   Inspector    http://127.0.0.1:4040
 ```
 
@@ -33,7 +33,7 @@ tunnelcove http 192.168.1.10:8080    # any host:port on your network
 
 | Flag | Env | Default |
 |---|---|---|
-| `--server` | `TUNNELCOVE_SERVER` | `https://sharedwith.tunnelcove.com` |
+| `--server` | `TUNNELCOVE_SERVER` | `https://tunnelcove.dev` |
 | `--token` | `TUNNELCOVE_TOKEN` | none |
 | `--inspect` | `TUNNELCOVE_INSPECT` | `127.0.0.1:4040` (`off` to disable) |
 | `--subdomain` | | hosted service: one of your reserved names |
