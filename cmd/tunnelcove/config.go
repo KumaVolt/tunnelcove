@@ -103,13 +103,17 @@ type account struct {
 // whoami asks the hosted service which account a token belongs to. Servers
 // without that API (self-hosted) answer 404, which gives (nil, nil).
 func whoami(server, token string) (*account, error) {
+	return whoamiTimeout(server, token, 10*time.Second)
+}
+
+func whoamiTimeout(server, token string, timeout time.Duration) (*account, error) {
 	req, err := http.NewRequest(http.MethodGet, strings.TrimSuffix(server, "/")+"/v1/me", nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("User-Agent", "tunnelcove-cli/"+version)
-	hc := &http.Client{Timeout: 10 * time.Second}
+	hc := &http.Client{Timeout: timeout}
 	resp, err := hc.Do(req)
 	if err != nil {
 		return nil, err

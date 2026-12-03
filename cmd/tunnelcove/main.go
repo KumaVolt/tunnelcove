@@ -139,16 +139,24 @@ func runHTTP(ctx context.Context, args []string) error {
 		}
 		*token = savedToken()
 	}
-	log := slog.New(&tidyHandler{w: os.Stderr})
+	st, est := newStyle(os.Stdout), newStyle(os.Stderr)
+	log := slog.New(&tidyHandler{w: os.Stderr, st: est})
 	if c, err := net.DialTimeout("tcp", target, 2*time.Second); err != nil {
-		fmt.Fprintf(os.Stderr, "  ! Nothing is listening on %s yet. Visitors will see an error page until your app starts.\n", target)
+		fmt.Fprintf(os.Stderr, "  %s Nothing is listening on %s yet. Visitors will see an error page until your app starts.\n", est.yellow("!"), est.bold(target))
 	} else {
 		c.Close()
+	}
+	// Who is signed in, shown in the header (hosted service only, best effort).
+	acctLine := ""
+	if *srv == defaultServer && *token != "" {
+		if a, err := whoamiTimeout(*srv, *token, 3*time.Second); err == nil && a != nil {
+			acctLine = a.Email + "  " + st.dim("·") + "  " + planName(a.Plan)
+		}
 	}
 
 	rec := inspect.NewRecorder(target, 500)
 	rec.OnEntry = func(e *inspect.Entry) {
-		fmt.Printf("%s  %-6s %-4d %6dms  %s\n", e.StartedAt.Local().Format("15:04:05"), e.Method, e.Status, e.DurationMS, e.Path)
+		fmt.Println(st.requestLine(e.StartedAt.Local().Format("15:04:05"), e.Method, e.Status, e.DurationMS, e.Path))
 	}
 	inspectorURL := ""
 	if *inspectAddr != "off" {
@@ -167,20 +175,46 @@ func runHTTP(ctx context.Context, args []string) error {
 		InsecureSkipVerify: *insecure, Recorder: rec, Logger: log,
 		OnTunnel: func(t *client.Tunnel) {
 			if t.ExpiresIn > 0 {
-				fmt.Printf("  Session      ends at %s (in %s), then reconnects with a new URL\n", time.Now().Add(t.ExpiresIn).Local().Format("15:04"), t.ExpiresIn.Round(time.Minute))
+				end := time.Now().Add(t.ExpiresIn).Local().Format("15:04")
+				fmt.Printf("%s%s %s\n", st.label("Session"), "ends at "+st.bold(end)+" (in "+humanDur(t.ExpiresIn)+")", st.dim("then reconnects with a new URL"))
 			}
 			if t.Notice != "" {
-				fmt.Printf("  Note         %s\n", t.Notice)
+				fmt.Printf("%s%s\n", st.label("Note"), t.Notice)
 			}
 			fmt.Println()
+			fmt.Println(st.dim("Requests"))
 		},
 	}, func(url string) {
 		rec.SetPublicURL(url)
-		fmt.Printf("\nTunnelcove\n\n  Forwarding   %s  ->  http://%s\n", url, target)
+		fmt.Printf("\n%s %s\n\n", st.coral("Tunnelcove"), st.dim(version))
+		if acctLine != "" {
+			fmt.Printf("%s%s\n", st.label("Account"), acctLine)
+		}
+		fmt.Printf("%s%s  %s  %s\n", st.label("Forwarding"), st.link(url), st.dim("->"), "http://"+target)
 		if inspectorURL != "" {
-			fmt.Printf("  Inspector    %s\n", inspectorURL)
+			fmt.Printf("%s%s\n", st.label("Inspector"), inspectorURL)
 		}
 	})
+}
+
+// humanDur prints 1h, 45m or 1h30m.
+func humanDur(d time.Duration) string {
+	d = d.Round(time.Minute)
+	h, m := int(d.Hours()), int(d.Minutes())%60
+	switch {
+	case h > 0 && m > 0:
+		return fmt.Sprintf("%dh%dm", h, m)
+	case h > 0:
+		return fmt.Sprintf("%dh", h)
+	}
+	return fmt.Sprintf("%dm", m)
+}
+
+func planName(p string) string {
+	if p == "" {
+		return ""
+	}
+	return strings.ToUpper(p[:1]) + p[1:] + " plan"
 }
 
 // listenNear listens on addr, or on the next free port if it is taken.
