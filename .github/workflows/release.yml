@@ -40,3 +40,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "${{ github.ref_name }}" dist/* --title "${{ github.ref_name }}" --generate-notes
+      # Needs repo secret HOMEBREW_TAP_TOKEN: a fine-grained token with Contents
+      # read/write on KumaVolt/homebrew-tap only. Skipped until it exists.
+      - name: Update Homebrew tap
+        if: ${{ !contains(github.ref_name, '-') }}
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          set -eu
+          if [ -z "$TAP_TOKEN" ]; then echo "HOMEBREW_TAP_TOKEN is not set; skipping the tap update"; exit 0; fi
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/KumaVolt/homebrew-tap.git" tap
+          mkdir -p tap/Formula
+          sh scripts/homebrew-formula.sh "${{ github.ref_name }}" dist/checksums.txt > tap/Formula/tunnelcove.rb
+          cd tap
+          git config user.name "tunnelcove release"
+          git config user.email "release@tunnelcove.com"
+          git add Formula/tunnelcove.rb
+          git commit -m "tunnelcove ${{ github.ref_name }}"
+          git push
